@@ -519,6 +519,7 @@ async function toggleDocumentProtection() {
   if (password !== confirmation) { status('As senhas não coincidem.', 'error'); return; }
   try {
     const protectedData = await createDocumentEncryption(password);
+    storageRemove('writer-v2-recovery');
     state.currentDoc.file.encryption = protectedData.meta;
     state.documentKey = protectedData.key;
     fillMetadata();
@@ -599,6 +600,7 @@ async function openProjectDocument(projectId: string, kind: ProjectDocumentKind,
   state.currentDoc = await api<ProjectDocument>('GET', '/api/project-document?' + query.toString());
   state.documentKey = null;
   if (state.currentDoc.file.encryption) {
+    storageRemove('writer-v2-recovery');
     const password = await askSecret('Documento protegido', 'Digite a senha para abrir este documento');
     if (!password) throw new Error('A abertura do documento protegido foi cancelada.');
     state.documentKey = await unlockDocument(state.currentDoc.file.encryption, password);
