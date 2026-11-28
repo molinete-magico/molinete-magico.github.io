@@ -26,4 +26,7 @@ Pode ser que ele receba umas histórias do meu personagem medieval Fafnir, mas v
 
 Posso ver também uma forma de fazer algumas histórias/lores serem privadas pra quem tem a senha ou algo do tipo, mas implementar um sistema de palavra chave e hashear as senhas não me parece algo tão seguro \(embora que ngm que joga meus rpgs vai tentar entrar onde não devia\)\.
 
-Aliás, falei q teria uma análise do modpack de skyrim e de outer worlds, acabei me perdendo demais nesse tempo e nem consegui jogar tanto eles, mas um dia sai\!
+Aliás, falei q teria uma análise do modpack de skyrim e de outer worlds, acabei me perdendo demais nesse tempo e nem consegui jogar tanto eles, mas um dia sai\!  
+
+
+*Edit pós post: *Esqueci de comentar que estou lendo vinland saga, mangá absurdo de bom
