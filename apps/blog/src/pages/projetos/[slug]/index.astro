@@ -69,35 +69,33 @@ const kind = project.data.type === 'rpg' ? 'Sistema de RPG' : 'História';
   </article>
 </BaseLayout>
 
-{project.data.access && (
-  <script>
-    import { unlockDocument } from '../../../lib/project-crypto';
-    const form = document.querySelector<HTMLFormElement>('[data-project-access]');
-    const readerLink = document.querySelector<HTMLAnchorElement>('[data-reader-link]');
-    const input = form?.querySelector<HTMLInputElement>('input[type="password"]');
-    const error = form?.querySelector<HTMLElement>('[data-project-access-error]');
-    if (form && input && readerLink) {
-      const projectId = form.dataset.project || '';
-      const sessionKey = 'molinete-project-access:' + projectId;
-      const reveal = () => { readerLink.hidden = false; form.hidden = true; };
-      const cached = sessionStorage.getItem(sessionKey);
-      if (cached) {
-        try { await unlockDocument(JSON.parse(form.dataset.meta || '{}'), cached); reveal(); }
-        catch { sessionStorage.removeItem(sessionKey); }
-      }
-      form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        if (error) error.textContent = '';
-        try {
-          await unlockDocument(JSON.parse(form.dataset.meta || '{}'), input.value);
-          sessionStorage.setItem(sessionKey, input.value);
-          input.value = '';
-          reveal();
-        } catch { if (error) error.textContent = 'Palavra-chave incorreta. Tente novamente.'; }
-      });
+<script>
+  import { unlockDocument } from '../../../lib/project-crypto';
+  const form = document.querySelector<HTMLFormElement>('[data-project-access]');
+  const readerLink = document.querySelector<HTMLAnchorElement>('[data-reader-link]');
+  const input = form?.querySelector<HTMLInputElement>('input[type="password"]');
+  const error = form?.querySelector<HTMLElement>('[data-project-access-error]');
+  if (form && input && readerLink) {
+    const projectId = form.dataset.project || '';
+    const sessionKey = 'molinete-project-access:' + projectId;
+    const reveal = () => { readerLink.hidden = false; form.hidden = true; };
+    const cached = sessionStorage.getItem(sessionKey);
+    if (cached) {
+      try { await unlockDocument(JSON.parse(form.dataset.meta || '{}'), cached); reveal(); }
+      catch { sessionStorage.removeItem(sessionKey); }
     }
-  </script>
-)}
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (error) error.textContent = '';
+      try {
+        await unlockDocument(JSON.parse(form.dataset.meta || '{}'), input.value);
+        sessionStorage.setItem(sessionKey, input.value);
+        input.value = '';
+        reveal();
+      } catch { if (error) error.textContent = 'Palavra-chave incorreta. Tente novamente.'; }
+    });
+  }
+</script>
 
 <style>
   .project-page {
