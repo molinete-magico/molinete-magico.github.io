@@ -48,7 +48,17 @@ const kind = project.data.type === 'rpg' ? 'Sistema de RPG' : 'História';
     )}
     {hasReader ? (
       <section class="project-reader-link" aria-label="Leitor do projeto">
-        <a href={withBase(`/projetos/${project.id}/documentacao/`)}>Começar a leitura →</a>
+        {project.data.access && (
+          <form class="project-access-form" data-project-access data-meta={JSON.stringify(project.data.access)} data-project={project.id}>
+            <label for="project-access-password">Este projeto está protegido. Digite a palavra-chave para continuar.</label>
+            <div class="project-access-controls">
+              <input id="project-access-password" type="password" autocomplete="current-password" required placeholder="Palavra-chave" />
+              <button type="submit">Desbloquear</button>
+            </div>
+            <p data-project-access-error role="status" aria-live="polite"></p>
+          </form>
+        )}
+        <a data-reader-link href={withBase(`/projetos/${project.id}/documentacao/`)} hidden={Boolean(project.data.access)}>Começar a leitura →</a>
       </section>
     ) : (
       <section class="project-empty" aria-live="polite">
@@ -58,6 +68,36 @@ const kind = project.data.type === 'rpg' ? 'Sistema de RPG' : 'História';
     )}
   </article>
 </BaseLayout>
+
+{project.data.access && (
+  <script>
+    import { unlockDocument } from '../../../lib/project-crypto';
+    const form = document.querySelector<HTMLFormElement>('[data-project-access]');
+    const readerLink = document.querySelector<HTMLAnchorElement>('[data-reader-link]');
+    const input = form?.querySelector<HTMLInputElement>('input[type="password"]');
+    const error = form?.querySelector<HTMLElement>('[data-project-access-error]');
+    if (form && input && readerLink) {
+      const projectId = form.dataset.project || '';
+      const sessionKey = 'molinete-project-access:' + projectId;
+      const reveal = () => { readerLink.hidden = false; form.hidden = true; };
+      const cached = sessionStorage.getItem(sessionKey);
+      if (cached) {
+        try { await unlockDocument(JSON.parse(form.dataset.meta || '{}'), cached); reveal(); }
+        catch { sessionStorage.removeItem(sessionKey); }
+      }
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (error) error.textContent = '';
+        try {
+          await unlockDocument(JSON.parse(form.dataset.meta || '{}'), input.value);
+          sessionStorage.setItem(sessionKey, input.value);
+          input.value = '';
+          reveal();
+        } catch { if (error) error.textContent = 'Palavra-chave incorreta. Tente novamente.'; }
+      });
+    }
+  </script>
+)}
 
 <style>
   .project-page {
@@ -146,6 +186,12 @@ const kind = project.data.type === 'rpg' ? 'Sistema de RPG' : 'História';
     border-bottom: 1px solid var(--border-rest);
   }
 
+  .project-access-form { flex: 1; max-width: 32rem; }
+  .project-access-form label { display: block; margin-bottom: var(--space-2); color: var(--text-secondary); font-size: 0.88rem; }
+  .project-access-controls { display: flex; gap: var(--space-2); }
+  .project-access-controls input { flex: 1; min-width: 0; padding: 0.55rem 0.7rem; border: 1px solid var(--border-rest); background: var(--bg); color: var(--text-primary); font: inherit; }
+  .project-access-controls button { padding: 0.55rem 0.8rem; border: 1px solid var(--border-rest); background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+  .project-access-form [data-project-access-error] { min-height: 1.2em; margin: var(--space-1) 0 0; color: var(--text-muted); font-size: 0.8rem; }
   .project-reader-link > a {
     flex-shrink: 0;
     font-family: var(--font-mono);
