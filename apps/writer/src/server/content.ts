@@ -663,11 +663,6 @@ export async function createProject(title: string, type: ProjectKind = 'story'):
     order: 0,
   };
   await fs.writeFile(path.join(dir, 'project.md'), renderContentFile(meta, ''), 'utf-8');
-  await fs.writeFile(
-    path.join(dir, 'document.md'),
-    renderContentFile({ title: 'Documento principal', published: true }, ''),
-    'utf-8',
-  );
   return readProject(id);
 }
 
