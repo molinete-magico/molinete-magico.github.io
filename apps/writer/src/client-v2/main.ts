@@ -1206,7 +1206,7 @@ function showSettings() {
   });
 }
 function showLibrary() {
-  state.editor = null; state.currentPost = null; state.currentProject = null; state.currentDoc = null; state.documentKey = null; state.kind = null; state.preview = false; state.focus = false;
+  state.editor = null; state.currentPost = null; state.currentProject = null; state.currentDoc = null; state.documentKey = null; state.projectKey = null; state.projectKeyId = null; state.kind = null; state.preview = false; state.focus = false;
   document.documentElement.classList.remove('writer-focus');
   void loadCatalog().then(() => { renderLibrary(); status('Biblioteca atualizada'); }).catch((err) => status(formatError(err), 'error'));
 }
