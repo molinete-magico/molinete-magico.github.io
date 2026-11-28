@@ -62,6 +62,7 @@ export interface ProjectMeta {
   published: boolean;
   showHomepage: boolean;
   order: number;
+  access?: EncryptionMeta;
   [key: string]: unknown;
 }
 
