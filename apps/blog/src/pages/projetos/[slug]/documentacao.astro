@@ -4,22 +4,33 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { withBase } from '../../../lib/paths';
 
 export async function getStaticPaths() {
-  const [projects, documents] = await Promise.all([
+  const [projects, documents, chapters, supplements] = await Promise.all([
     getCollection('projects', ({ data }) => data.published),
     getCollection('projectDocs', ({ data }) => data.published),
+    getCollection('projectChapters', ({ data }) => data.published),
+    getCollection('projectSupplements', ({ data }) => data.published),
   ]);
-  const projectsById = new Map(projects.map((project) => [project.id, project] as const));
 
-  return documents
-    .filter((document) => projectsById.has(document.id))
-    .map((document) => ({
-      params: { slug: document.id },
-      props: { document, project: projectsById.get(document.id)! },
-    }));
+  return projects.flatMap((project) => {
+    const document = documents.find((entry) => entry.id === project.id);
+    const projectChapters = chapters
+      .filter((entry) => entry.id.startsWith(`${project.id}/chapters/`))
+      .sort((a, b) => a.data.order - b.data.order || a.data.title.localeCompare(b.data.title, 'pt-BR'));
+    const projectSupplements = supplements
+      .filter((entry) => entry.id.startsWith(`${project.id}/supplements/`))
+      .sort((a, b) => a.data.order - b.data.order || a.data.title.localeCompare(b.data.title, 'pt-BR'));
+
+    // O documento principal continua sendo uma página inicial opcional.
+    // Sem ele, a leitura começa no primeiro capítulo ou complemento publicado.
+    const firstPage = document ?? [...projectChapters, ...projectSupplements]
+      .sort((a, b) => a.data.order - b.data.order || a.data.title.localeCompare(b.data.title, 'pt-BR'))[0];
+
+    return firstPage ? [{ params: { slug: project.id }, props: { project, entry: firstPage, hasMainDocument: Boolean(document) } }] : [];
+  });
 }
 
-const { document, project } = Astro.props;
-const { Content, headings } = await render(document);
+const { project, entry, hasMainDocument } = Astro.props;
+const { Content, headings } = await render(entry);
 const toc = headings.filter((heading) => heading.depth >= 2 && heading.depth <= 3);
 const [allChapters, allSupplements] = await Promise.all([
   getCollection('projectChapters', ({ data }) => data.published),
@@ -31,13 +42,15 @@ const chapters = allChapters
 const supplements = allSupplements
   .filter((page) => page.id.startsWith(`${project.id}/supplements/`))
   .sort((a, b) => a.data.order - b.data.order || a.data.title.localeCompare(b.data.title, 'pt-BR'));
+const isMainDocument = entry.id === project.id;
+const currentGroup = entry.id.startsWith(`${project.id}/supplements/`) ? 'supplements' : 'chapters';
 const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/${id.slice(project.id.length + 1)}/`);
 ---
 
 <BaseLayout
-  title={`${document.data.title} — ${project.data.title}`}
+  title={`${entry.data.title} — ${project.data.title}`}
   description={`Leitura de ${project.data.title}. ${project.data.description}`}
-  canonicalPath={`/projetos/${project.id}/documentacao`}
+  canonicalPath={isMainDocument ? `/projetos/${project.id}/documentacao` : `/projetos/${project.id}/documentacao/${entry.id.slice(project.id.length + 1)}`}
 >
   <article class="container project-document-page">
     <p class="document-breadcrumb">
@@ -48,31 +61,24 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
 
     <header class="document-header">
       <p class="document-eyebrow">{project.data.type === 'rpg' ? 'SISTEMA DE RPG' : 'HISTÓRIA'} / LEITURA</p>
-      <h1>{document.data.title}</h1>
+      <h1>{entry.data.title}</h1>
       <p class="document-project-title">{project.data.title}</p>
     </header>
 
     <div class="project-doc-layout">
       <nav class="document-toc" aria-label="Sumário do projeto">
         <p class="toc-title">Sumário</p>
-        <a class="toc-document-link" href={withBase(`/projetos/${project.id}/documentacao/`)} aria-current="page">
-          {document.data.title}
-        </a>
-        {toc.length > 0 && (
-          <ol class="toc-sections">
-            {toc.map((heading) => (
-              <li class:list={{ 'toc-subheading': heading.depth === 3 }}>
-                <a href={`#${heading.slug}`}>{heading.text}</a>
-              </li>
-            ))}
-          </ol>
+        {hasMainDocument && (
+          <a class:list={['toc-document-link', { 'toc-current': isMainDocument }]} href={withBase(`/projetos/${project.id}/documentacao/`)} aria-current={isMainDocument ? 'page' : undefined}>
+            {entry.id === project.id ? entry.data.title : 'Documento principal'}
+          </a>
         )}
         {chapters.length > 0 && (
           <section class="toc-group" aria-labelledby="toc-chapters">
             <p id="toc-chapters" class="toc-group-title">Capítulos</p>
             <ol>
               {chapters.map((page) => (
-                <li><a href={pageUrl(page.id)}>{page.data.title}</a></li>
+                <li><a class:list={{ 'toc-current': page.id === entry.id }} aria-current={page.id === entry.id ? 'page' : undefined} href={pageUrl(page.id)}>{page.data.title}</a></li>
               ))}
             </ol>
           </section>
@@ -82,7 +88,17 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
             <p id="toc-supplements" class="toc-group-title">Complementos</p>
             <ol>
               {supplements.map((page) => (
-                <li><a href={pageUrl(page.id)}>{page.data.title}</a></li>
+                <li><a class:list={{ 'toc-current': page.id === entry.id }} aria-current={page.id === entry.id ? 'page' : undefined} href={pageUrl(page.id)}>{page.data.title}</a></li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {toc.length > 0 && (
+          <section class="toc-group" aria-labelledby="toc-sections">
+            <p id="toc-sections" class="toc-group-title">Nesta página</p>
+            <ol class="toc-sections">
+              {toc.map((heading) => (
+                <li class:list={{ 'toc-subheading': heading.depth === 3 }}><a href={`#${heading.slug}`}>{heading.text}</a></li>
               ))}
             </ol>
           </section>
@@ -95,6 +111,9 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
         </div>
         <nav class="document-footer" aria-label="Navegação do projeto">
           <a href={withBase(`/projetos/${project.id}/`)}>Ver página do projeto →</a>
+          {currentGroup === 'chapters' && chapters.length > 0 && chapters[0].id === entry.id
+            ? (supplements[0] ? <a href={pageUrl(supplements[0].id)}>Primeiro complemento →</a> : <span />)
+            : <span />}
         </nav>
       </div>
     </div>
@@ -137,9 +156,7 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
   .document-toc a:hover {
     color: var(--text-primary); text-decoration: underline; text-underline-offset: 0.2em;
   }
-  .document-toc .toc-document-link {
-    color: var(--text-primary); font-weight: 600;
-  }
+  .document-toc a.toc-current { color: var(--text-primary); font-weight: 600; }
   .toc-sections { padding-left: var(--space-2) !important; }
   .document-toc .toc-subheading { padding-left: var(--space-3); }
   .document-toc .toc-subheading a { font-size: 0.82rem; }
@@ -149,6 +166,11 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
   .document-content .prose { max-width: none; padding-left: clamp(12px, 2vw, 24px); }
   @media (max-width: 760px) {
     .document-content .prose { padding-left: 8px; }
+    .project-doc-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+    .document-toc {
+      position: static; max-height: none; padding: 0 0 var(--space-4);
+      border-right: 0; border-bottom: 1px solid var(--border-rest);
+    }
   }
   .document-content :global(h2), .document-content :global(h3) { scroll-margin-top: var(--space-6); }
   .document-footer {
@@ -156,12 +178,5 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
     margin-top: var(--space-8); padding-top: var(--space-4);
     border-top: 1px solid var(--border-rest);
     font-family: var(--font-mono); font-size: 0.82rem;
-  }
-  @media (max-width: 760px) {
-    .project-doc-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
-    .document-toc {
-      position: static; max-height: none; padding: 0 0 var(--space-4);
-      border-right: 0; border-bottom: 1px solid var(--border-rest);
-    }
   }
 </style>
