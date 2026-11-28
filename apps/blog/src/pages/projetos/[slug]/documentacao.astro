@@ -128,6 +128,11 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
   </article>
 </BaseLayout>
 
+<script>
+  import { initializeProtectedReader } from '../../../lib/project-reader';
+  void initializeProtectedReader();
+</script>
+
 <style>
   .project-document-page { padding-bottom: var(--space-8); }
   .document-breadcrumb {
