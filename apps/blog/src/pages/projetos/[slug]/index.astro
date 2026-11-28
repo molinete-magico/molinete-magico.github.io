@@ -46,9 +46,14 @@ const kind = project.data.type === 'rpg' ? 'Sistema de RPG' : 'História';
         </div>
       </div>
     )}
-    {hasReader && (
+    {hasReader ? (
       <section class="project-reader-link" aria-label="Leitor do projeto">
-        <a href={withBase(`/projetos/${project.id}/documentacao/`)}>Abrir leitor →</a>
+        <a href={withBase(`/projetos/${project.id}/documentacao/`)}>Começar a leitura →</a>
+      </section>
+    ) : (
+      <section class="project-empty" aria-live="polite">
+        <p class="project-empty-label">Projeto vazio</p>
+        <p>Este projeto ainda não tem capítulos ou complementos publicados.</p>
       </section>
     )}
   </article>
@@ -110,6 +115,24 @@ const kind = project.data.type === 'rpg' ? 'Sistema de RPG' : 'História';
 
   .project-homepage {
     margin-top: var(--space-6);
+  }
+
+  .project-empty {
+    margin-top: var(--space-6);
+    padding: var(--space-4) 0;
+    border-top: 1px solid var(--border-rest);
+    border-bottom: 1px solid var(--border-rest);
+    color: var(--text-muted);
+  }
+
+  .project-empty p { margin: 0; }
+  .project-empty-label {
+    margin-bottom: var(--space-1) !important;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
   }
 
   .project-reader-link {
