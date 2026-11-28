@@ -850,3 +850,86 @@ export async function saveProjectDocument(
   await fs.writeFile(filePath, renderContentFile(next, body), 'utf-8');
   return readProjectDocument(projectId, kind, id);
 }
+
+/**
+ * Atualiza a proteção de um projeto e todos os seus documentos como uma
+ * única operação de arquivo. Os corpos já chegam cifrados/decifrados pelo
+ * cliente; o servidor nunca recebe nem armazena a senha.
+ */
+export async function saveProjectProtection(
+  projectId: string,
+  access: Record<string, unknown> | null,
+  documents: Array<{ kind: ProjectDocumentKind; id: string; file: ProjectDocumentMeta; body: string }>,
+): Promise<Project> {
+  const projectPath = await projectFile(projectId);
+  const existingDocuments = await listProjectDocuments(projectId);
+  const keyOf = (kind: ProjectDocumentKind, id: string) => kind + ':' + id;
+  const expected = new Set(existingDocuments.map((doc) => keyOf(doc.kind, doc.id)));
+  const received = new Set(documents.map((doc) => keyOf(doc.kind, doc.id)));
+  if (expected.size !== received.size || [...expected].some((key) => !received.has(key))) {
+    throw new Error('A biblioteca mudou durante a operação. Atualize o projeto e tente novamente.');
+  }
+  if (documents.some((doc) => !['document', 'chapter', 'supplement'].includes(doc.kind))) {
+    throw new Error('Tipo de documento inválido.');
+  }
+  if (access && documents.some((doc) => !doc.file.encryption || !doc.body.startsWith('MOLINAS_ENC_V1:'))) {
+    throw new Error('Todos os documentos precisam estar criptografados antes de ativar a proteção do projeto.');
+  }
+  if (!access && documents.some((doc) => doc.file.encryption || doc.body.startsWith('MOLINAS_ENC_V1:'))) {
+    throw new Error('Remova a criptografia dos documentos antes de desativar a proteção do projeto.');
+  }
+
+  const projectRaw = parseMarkdownFile(await fs.readFile(projectPath, 'utf-8'));
+  const nextProjectMeta = { ...projectRaw.data };
+  if (access) nextProjectMeta.access = access;
+  else delete nextProjectMeta.access;
+
+  const staged: Array<{ target: string; temporary: string; backup: string }> = [];
+  const token = `protection-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    for (const document of documents) {
+      const target = documentLocation(projectId, document.kind, document.id);
+      if (!(await exists(target))) throw new Error('Um dos documentos não existe mais. Atualize o projeto.');
+      await assertPathWithin(projectsRoot(), target);
+      const old = parseMarkdownFile(await fs.readFile(target, 'utf-8'));
+      const nextMeta = { ...old.data, ...document.file };
+      if (access) nextMeta.encryption = document.file.encryption;
+      else delete nextMeta.encryption;
+      const temporary = target + '.' + token + '.tmp';
+      const backup = target + '.' + token + '.bak';
+      await fs.writeFile(temporary, renderContentFile(nextMeta, document.body), 'utf-8');
+      staged.push({ target, temporary, backup });
+    }
+
+    const projectTemporary = projectPath + '.' + token + '.tmp';
+    const projectBackup = projectPath + '.' + token + '.bak';
+    await fs.writeFile(projectTemporary, renderContentFile(nextProjectMeta, projectRaw.body), 'utf-8');
+    staged.push({ target: projectPath, temporary: projectTemporary, backup: projectBackup });
+
+    const committed: typeof staged = [];
+    try {
+      for (const item of staged) {
+        await fs.rename(item.target, item.backup);
+        try {
+          await fs.rename(item.temporary, item.target);
+          committed.push(item);
+        } catch (error) {
+          await fs.rename(item.backup, item.target);
+          throw error;
+        }
+      }
+    } catch (error) {
+      for (const item of committed.reverse()) {
+        await fs.rm(item.target, { force: true });
+        await fs.rename(item.backup, item.target);
+      }
+      throw error;
+    }
+    await Promise.all(staged.map((item) => fs.rm(item.backup, { force: true })));
+  } catch (error) {
+    await Promise.all(staged.map((item) => fs.rm(item.temporary, { force: true }).catch(() => undefined)));
+    throw error;
+  }
+
+  return readProject(projectId);
+}
