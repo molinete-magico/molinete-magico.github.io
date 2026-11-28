@@ -43,7 +43,6 @@ const supplements = allSupplements
   .filter((page) => page.id.startsWith(`${project.id}/supplements/`))
   .sort((a, b) => a.data.order - b.data.order || a.data.title.localeCompare(b.data.title, 'pt-BR'));
 const isMainDocument = entry.id === project.id;
-const currentGroup = entry.id.startsWith(`${project.id}/supplements/`) ? 'supplements' : 'chapters';
 const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/${id.slice(project.id.length + 1)}/`);
 ---
 
@@ -111,9 +110,6 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
         </div>
         <nav class="document-footer" aria-label="Navegação do projeto">
           <a href={withBase(`/projetos/${project.id}/`)}>Ver página do projeto →</a>
-          {currentGroup === 'chapters' && chapters.length > 0 && chapters[0].id === entry.id
-            ? (supplements[0] ? <a href={pageUrl(supplements[0].id)}>Primeiro complemento →</a> : <span />)
-            : <span />}
         </nav>
       </div>
     </div>
