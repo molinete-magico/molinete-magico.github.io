@@ -36,6 +36,7 @@ import {
   readProjectDocument,
   createProjectDocument,
   saveProjectDocument,
+  saveProjectProtection,
   saveProjectDocumentImage,
 } from './content.ts';
 import { gitStatus, commit, push, canPush, pull } from './git.ts';
@@ -382,6 +383,33 @@ app.post('/api/project-document/image', async (c) => {
       Buffer.from(await file.arrayBuffer()),
     );
     return c.json({ name, alt: path.basename(name, path.extname(name)) }, 201);
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
+  }
+});
+
+
+app.post('/api/project/protection', async (c) => {
+  try {
+    const body = await c.req.json() as {
+      projectId?: unknown;
+      access?: unknown;
+      documents?: Array<{ kind?: unknown; id?: unknown; file?: ProjectDocumentMeta; body?: unknown }>;
+    };
+    if (typeof body.projectId !== 'string' || !Array.isArray(body.documents)) {
+      return c.json({ error: 'Projeto ou lista de documentos ausente.' }, 400);
+    }
+    const access = body.access === null ? null
+      : body.access && typeof body.access === 'object' ? body.access as Record<string, unknown>
+      : undefined;
+    if (access === undefined) return c.json({ error: 'Metadados de proteção inválidos.' }, 400);
+    const documents = body.documents.map((doc) => {
+      if (!['document', 'chapter', 'supplement'].includes(String(doc.kind)) || typeof doc.id !== 'string' || !doc.file) {
+        throw new Error('Um dos documentos possui metadados inválidos.');
+      }
+      return { kind: doc.kind as ProjectDocumentKind, id: doc.id, file: doc.file, body: String(doc.body ?? '') };
+    });
+    return c.json(await saveProjectProtection(body.projectId, access, documents));
   } catch (err) {
     return c.json({ error: (err as Error).message }, 400);
   }
