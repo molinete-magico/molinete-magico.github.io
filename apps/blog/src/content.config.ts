@@ -27,6 +27,12 @@ const posts = defineCollection({
   }),
 });
 
+const encryptionSchema = z.object({
+  version: z.literal(1),
+  salt: z.string(),
+  verifier: z.object({ iv: z.string(), ciphertext: z.string() }),
+});
+
 const projects = defineCollection({
   loader: glob({
     base: '../../content/projects',
@@ -43,6 +49,7 @@ const projects = defineCollection({
     published: z.boolean().default(false),
     showHomepage: z.boolean().default(true),
     order: z.number().default(0),
+    access: encryptionSchema.optional(),
   }),
 });
 
@@ -57,6 +64,7 @@ const projectDocs = defineCollection({
   schema: z.object({
     title: z.string().default('Documento principal'),
     published: z.boolean().default(true),
+    encryption: encryptionSchema.optional(),
   }),
 });
 
@@ -73,6 +81,7 @@ const projectChapters = defineCollection({
     order: z.number().default(0),
     published: z.boolean().default(true),
     youtubeMusic: z.string().url().optional(),
+    encryption: encryptionSchema.optional(),
   }),
 });
 
@@ -88,6 +97,7 @@ const projectSupplements = defineCollection({
     order: z.number().default(0),
     published: z.boolean().default(true),
     youtubeMusic: z.string().url().optional(),
+    encryption: encryptionSchema.optional(),
   }),
 });
 
