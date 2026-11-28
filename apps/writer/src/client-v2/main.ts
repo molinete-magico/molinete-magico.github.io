@@ -507,8 +507,8 @@ async function toggleDocumentProtection() {
     if (!window.confirm('Remover a senha? Ao salvar, o Markdown voltará a ficar legível no repositório e no site.')) return;
     delete state.currentDoc.file.encryption;
     state.documentKey = null;
-    markDirty();
     fillMetadata();
+    markDirty();
     status('Proteção removida em memória. Salve para gravar o Markdown sem criptografia.', 'warn');
     return;
   }
@@ -521,8 +521,8 @@ async function toggleDocumentProtection() {
     const protectedData = await createDocumentEncryption(password);
     state.currentDoc.file.encryption = protectedData.meta;
     state.documentKey = protectedData.key;
-    markDirty();
     fillMetadata();
+    markDirty();
     status('Proteção ativada. Salve o documento para criptografar o arquivo Markdown.', 'warn');
   } catch (error) { status(formatError(error), 'error'); }
 }
