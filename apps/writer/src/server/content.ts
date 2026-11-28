@@ -866,13 +866,13 @@ export async function saveProjectProtection(
   const keyOf = (kind: ProjectDocumentKind, id: string) => kind + ':' + id;
   const expected = new Set(existingDocuments.map((doc) => keyOf(doc.kind, doc.id)));
   const received = new Set(documents.map((doc) => keyOf(doc.kind, doc.id)));
-  if (expected.size !== received.size || [...expected].some((key) => !received.has(key))) {
+  if (documents.length !== expected.size || expected.size !== received.size || [...expected].some((key) => !received.has(key))) {
     throw new Error('A biblioteca mudou durante a operação. Atualize o projeto e tente novamente.');
   }
   if (documents.some((doc) => !['document', 'chapter', 'supplement'].includes(doc.kind))) {
     throw new Error('Tipo de documento inválido.');
   }
-  if (access && documents.some((doc) => !doc.file.encryption || !doc.body.startsWith('MOLINAS_ENC_V1:'))) {
+  if (access && documents.some((doc) => !doc.file.encryption || JSON.stringify(doc.file.encryption) !== JSON.stringify(access) || !doc.body.startsWith('MOLINAS_ENC_V1:'))) {
     throw new Error('Todos os documentos precisam estar criptografados antes de ativar a proteção do projeto.');
   }
   if (!access && documents.some((doc) => doc.file.encryption || doc.body.startsWith('MOLINAS_ENC_V1:'))) {
