@@ -47,6 +47,12 @@ export interface GitStatus {
 }
 
 // Metadados do catálogo de projetos, espelhados em content.config.ts.
+export interface EncryptionMeta {
+  version: 1;
+  salt: string;
+  verifier: { iv: string; ciphertext: string };
+}
+
 export interface ProjectMeta {
   title: string;
   type: 'rpg' | 'story';
@@ -90,6 +96,7 @@ export interface Project {
 
 export interface ProjectDocumentMeta {
   title: string;
+  encryption?: EncryptionMeta;
   published: boolean;
   order: number;
   /** URL de um vídeo do YouTube sugerido como trilha sonora da leitura. */
