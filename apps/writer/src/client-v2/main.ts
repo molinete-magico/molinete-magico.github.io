@@ -3,6 +3,7 @@ import { BlockEditor } from '../client/block-editor';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Post, PostListItem, PostMeta, Project, ProjectListItem, ProjectDocument, ProjectDocumentKind, ProjectMeta, ProjectDocumentMeta, GitStatus } from '../shared/types';
+import { createDocumentEncryption, decryptDocumentBody, encryptDocumentBody, unlockDocument } from './document-crypto';
 
 type OpenItem = 'post' | 'project' | ProjectDocumentKind;
 type Palette = 'site' | 'paper' | 'mono' | 'graphite';
@@ -22,12 +23,12 @@ const state: {
   currentProject: Project | null; currentDoc: ProjectDocument | null;
   kind: OpenItem | null; editor: BlockEditor | null; dirty: boolean; saving: boolean; editRevision: number;
   palette: Palette; focus: boolean; preview: boolean; git: GitStatus | null; tags: string[];
-  bannerAvailable: boolean;
+  bannerAvailable: boolean; documentKey: CryptoKey | null;
 } = {
   posts: [], projects: [], currentPost: null, currentProject: null, currentDoc: null,
   kind: null, editor: null, dirty: false, saving: false, editRevision: 0,
   palette: (['site', 'paper', 'mono', 'graphite'] as Palette[]).includes(storageGet('writer-v2-palette') as Palette) ? storageGet('writer-v2-palette') as Palette : 'site',
-  focus: false, preview: false, git: null, tags: [], bannerAvailable: false,
+  focus: false, preview: false, git: null, tags: [], bannerAvailable: false, documentKey: null,
 };
 
 function esc(value: unknown): string {
@@ -200,6 +201,7 @@ function markDirty() {
   if (state.preview) schedulePreviewRender();
 }
 function persistRecovery() {
+  if (state.currentDoc?.file.encryption) return;
   if (recoveryTimer) {
     clearTimeout(recoveryTimer);
     recoveryTimer = null;
@@ -245,6 +247,7 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 async function restoreRecoveryIfMatches() {
+  if (state.currentDoc?.file.encryption) return;
   const raw = storageGet('writer-v2-recovery');
   if (!raw || !state.kind) return;
   try {
@@ -412,7 +415,7 @@ function renderWorkspace() {
   $('#focus-toggle')!.removeAttribute('disabled');
   $('#palette-toggle')!.removeAttribute('disabled');
   const main = $('#v2-main')!;
-  main.innerHTML = '<section class="workspace"><div class="workspace-bar"><button class="text-button" id="back-library">← Biblioteca</button><div class="crumbs"><span id="crumb-parent">POST</span><span>/</span><span id="crumb-title">Sem título</span></div><div class="workspace-actions"><button class="button" id="outline-toggle" aria-pressed="false">Estrutura</button><button class="button" id="details-toggle" aria-pressed="false">Detalhes</button><button class="button" id="preview-toggle" aria-pressed="false">Prévia</button><button class="button" id="save-document">Salvar</button><button class="button button-primary" id="publish-document">Publicar</button></div></div><div class="workspace-layout"><aside class="document-sidebar" id="document-sidebar"><div class="sidebar-label">NAVEGAÇÃO</div><div id="document-tree"></div><div class="sidebar-actions" id="document-actions"></div><div class="heading-outline-section"><div class="sidebar-label">TÍTULOS DO DOCUMENTO</div><nav id="heading-outline" aria-label="Títulos do documento"><p class="tree-note">Adicione títulos para criar um sumário.</p></nav></div></aside><section class="writing-stage"><div class="document-meta"><label class="title-field"><span class="eyebrow">TÍTULO DO DOCUMENTO</span><input id="doc-title" placeholder="Dê um nome a esta ideia" autocomplete="off"></label><div id="post-fields" class="metadata-grid"><label>Descrição<input id="meta-description" placeholder="Uma frase sobre o post"></label><label>Data de publicação<input id="meta-date" type="date"></label><label class="checkbox-field"><input id="meta-draft" type="checkbox"><span>Manter como rascunho</span></label><label>Tags <input id="meta-tags" placeholder="separe tags por vírgula"></label><div class="banner-tools"><label class="file-label">Trocar / enviar banner <input id="post-banner-file" type="file" accept="image/*"></label><label>Enquadramento <input id="banner-position" type="range" min="0" max="100" value="50"></label><label>Exibição <select id="banner-fit"><option value="cover">Recortar</option><option value="fill">Imagem inteira</option></select></label><img id="post-banner-preview" class="banner-preview" alt="Prévia do banner do post" hidden><button type="button" class="button banner-remove" id="remove-post-banner" hidden>Remover banner</button></div></div><div id="project-fields" class="metadata-grid" hidden><label>Descrição<input id="project-description" placeholder="Sobre este projeto"></label><label>Tipo<select id="project-type"><option value="story">História</option><option value="rpg">Sistema de RPG</option></select></label><label>Ordem<input id="project-order" type="number" step="1"></label><label class="checkbox-field"><input id="project-published" type="checkbox"><span>Visível no site</span></label><label class="checkbox-field"><input id="project-homepage" type="checkbox"><span>Mostrar página inicial</span></label><label>Imagem de capa <input id="project-cover" placeholder="Caminho/URL da imagem"></label><label class="file-label">Trocar banner do projeto <input id="project-cover-file" type="file" accept="image/*"></label><label>Posição do banner <input id="project-banner-position" type="range" min="0" max="100" value="50"></label><img id="project-banner-preview" class="banner-preview" alt="Prévia do banner do projeto" hidden><button type="button" class="button banner-remove" id="remove-project-banner" hidden>Remover banner</button></div><div id="document-fields" class="metadata-grid" hidden><label>Ordem<input id="document-order" type="number" step="1"></label><label class="checkbox-field"><input id="document-published" type="checkbox"><span>Capítulo publicado</span></label><label id="document-music-field" class="document-music-field">Trilha sonora sugerida (opcional)<input id="document-youtube-music" type="url" placeholder="Cole o link do vídeo do YouTube" autocomplete="url"><span class="field-hint">Cole o link normal do vídeo. O site identifica o vídeo automaticamente. Deixe vazio para ocultar.</span></label></div></div><div class="editor-label-row"><span class="eyebrow">EDITOR EM BLOCOS</span><span class="editor-hint">Digite / para inserir um bloco · Ctrl/⌘ + S para salvar</span></div><div id="block-host" class="block-host"></div><div id="writing-stats" class="writing-stats" aria-live="polite"><span id="word-count">0 palavras</span><span id="character-count">0 caracteres</span><span id="reading-time">1 min de leitura</span><label>Meta <input id="word-goal" type="number" min="0" step="50" placeholder="palavras" aria-label="Meta de palavras"></label><span id="goal-progress"></span></div><div id="slash-menu" class="slash-menu" role="listbox" aria-label="Inserir bloco" hidden><button role="option" data-insert-block="h1">Título 1</button><button role="option" data-insert-block="h2">Título 2</button><button role="option" data-insert-block="h3">Título 3</button><button role="option" data-insert-block="blockquote">Citação</button><button role="option" data-insert-block="pre">Código</button><button role="option" data-insert-block="ul">Lista</button><button role="option" data-insert-block="ol">Lista numerada</button><button role="option" data-insert-block="table">Tabela 3×2</button><button role="option" data-insert-block="image">Imagem por URL</button><button role="option" data-insert-block="hr">Divisor</button></div><section id="preview-pane" class="preview-pane" hidden><div class="sidebar-label">PRÉVIA PUBLICADA</div><article id="preview-content" class="prose"></article></section></section></div></section>';
+  main.innerHTML = '<section class="workspace"><div class="workspace-bar"><button class="text-button" id="back-library">← Biblioteca</button><div class="crumbs"><span id="crumb-parent">POST</span><span>/</span><span id="crumb-title">Sem título</span></div><div class="workspace-actions"><button class="button" id="outline-toggle" aria-pressed="false">Estrutura</button><button class="button" id="details-toggle" aria-pressed="false">Detalhes</button><button class="button" id="preview-toggle" aria-pressed="false">Prévia</button><button class="button" id="save-document">Salvar</button><button class="button button-primary" id="publish-document">Publicar</button></div></div><div class="workspace-layout"><aside class="document-sidebar" id="document-sidebar"><div class="sidebar-label">NAVEGAÇÃO</div><div id="document-tree"></div><div class="sidebar-actions" id="document-actions"></div><div class="heading-outline-section"><div class="sidebar-label">TÍTULOS DO DOCUMENTO</div><nav id="heading-outline" aria-label="Títulos do documento"><p class="tree-note">Adicione títulos para criar um sumário.</p></nav></div></aside><section class="writing-stage"><div class="document-meta"><label class="title-field"><span class="eyebrow">TÍTULO DO DOCUMENTO</span><input id="doc-title" placeholder="Dê um nome a esta ideia" autocomplete="off"></label><div id="post-fields" class="metadata-grid"><label>Descrição<input id="meta-description" placeholder="Uma frase sobre o post"></label><label>Data de publicação<input id="meta-date" type="date"></label><label class="checkbox-field"><input id="meta-draft" type="checkbox"><span>Manter como rascunho</span></label><label>Tags <input id="meta-tags" placeholder="separe tags por vírgula"></label><div class="banner-tools"><label class="file-label">Trocar / enviar banner <input id="post-banner-file" type="file" accept="image/*"></label><label>Enquadramento <input id="banner-position" type="range" min="0" max="100" value="50"></label><label>Exibição <select id="banner-fit"><option value="cover">Recortar</option><option value="fill">Imagem inteira</option></select></label><img id="post-banner-preview" class="banner-preview" alt="Prévia do banner do post" hidden><button type="button" class="button banner-remove" id="remove-post-banner" hidden>Remover banner</button></div></div><div id="project-fields" class="metadata-grid" hidden><label>Descrição<input id="project-description" placeholder="Sobre este projeto"></label><label>Tipo<select id="project-type"><option value="story">História</option><option value="rpg">Sistema de RPG</option></select></label><label>Ordem<input id="project-order" type="number" step="1"></label><label class="checkbox-field"><input id="project-published" type="checkbox"><span>Visível no site</span></label><label class="checkbox-field"><input id="project-homepage" type="checkbox"><span>Mostrar página inicial</span></label><label>Imagem de capa <input id="project-cover" placeholder="Caminho/URL da imagem"></label><label class="file-label">Trocar banner do projeto <input id="project-cover-file" type="file" accept="image/*"></label><label>Posição do banner <input id="project-banner-position" type="range" min="0" max="100" value="50"></label><img id="project-banner-preview" class="banner-preview" alt="Prévia do banner do projeto" hidden><button type="button" class="button banner-remove" id="remove-project-banner" hidden>Remover banner</button></div><div id="document-fields" class="metadata-grid" hidden><label>Ordem<input id="document-order" type="number" step="1"></label><label class="checkbox-field"><input id="document-published" type="checkbox"><span>Capítulo publicado</span></label><label id="document-music-field" class="document-music-field">Trilha sonora sugerida (opcional)<input id="document-youtube-music" type="url" placeholder="Cole o link do vídeo do YouTube" autocomplete="url"><span class="field-hint">Cole o link normal do vídeo. O site identifica o vídeo automaticamente. Deixe vazio para ocultar.</span></label><div class="document-protection-controls"><span class="field-hint" id="document-protection-status">Este documento não tem senha.</span><button type="button" class="button" id="toggle-document-protection">Proteger com senha</button></div></div></div><div class="editor-label-row"><span class="eyebrow">EDITOR EM BLOCOS</span><span class="editor-hint">Digite / para inserir um bloco · Ctrl/⌘ + S para salvar</span></div><div id="block-host" class="block-host"></div><div id="writing-stats" class="writing-stats" aria-live="polite"><span id="word-count">0 palavras</span><span id="character-count">0 caracteres</span><span id="reading-time">1 min de leitura</span><label>Meta <input id="word-goal" type="number" min="0" step="50" placeholder="palavras" aria-label="Meta de palavras"></label><span id="goal-progress"></span></div><div id="slash-menu" class="slash-menu" role="listbox" aria-label="Inserir bloco" hidden><button role="option" data-insert-block="h1">Título 1</button><button role="option" data-insert-block="h2">Título 2</button><button role="option" data-insert-block="h3">Título 3</button><button role="option" data-insert-block="blockquote">Citação</button><button role="option" data-insert-block="pre">Código</button><button role="option" data-insert-block="ul">Lista</button><button role="option" data-insert-block="ol">Lista numerada</button><button role="option" data-insert-block="table">Tabela 3×2</button><button role="option" data-insert-block="image">Imagem por URL</button><button role="option" data-insert-block="hr">Divisor</button></div><section id="preview-pane" class="preview-pane" hidden><div class="sidebar-label">PRÉVIA PUBLICADA</div><article id="preview-content" class="prose"></article></section></section></div></section>';
   $('#back-library')!.addEventListener('click', () => { if (confirmLeave()) showLibrary(); });
   $('#save-document')!.addEventListener('click', () => void saveCurrent());
   $('#publish-document')!.addEventListener('click', () => void publishCurrent());
@@ -438,6 +441,7 @@ function renderWorkspace() {
     if (state.preview) renderPreview();
   });
   $('#doc-title')!.addEventListener('input', markDirty);
+  $('#toggle-document-protection')?.addEventListener('click', () => void toggleDocumentProtection());
   ['meta-description','meta-date','meta-draft','meta-tags','banner-position','banner-fit','project-description','project-type','project-order','project-published','project-homepage','project-cover','document-order','document-published','document-youtube-music','project-banner-position'].forEach((id) => {
     const el = $('#' + id);
     el?.addEventListener('change', markDirty);
@@ -481,6 +485,47 @@ function renderWorkspace() {
   renderHeadingOutline(); updateWritingStats();
   status('Documento aberto');
 }
+function askSecret(title: string, label: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const root = $('#dialog-root')!;
+    root.insertAdjacentHTML('beforeend', '<div class="dialog-backdrop action-dialog-overlay"><section class="settings-dialog action-dialog" role="dialog" aria-modal="true" aria-labelledby="secret-dialog-title"><div class="dialog-heading"><h2 id="secret-dialog-title">' + esc(title) + '</h2><button type="button" class="icon-button" data-secret-cancel aria-label="Fechar">×</button></div><form id="secret-dialog-form"><label>' + esc(label) + '<input id="secret-dialog-value" type="password" autocomplete="current-password" required></label><div class="settings-actions"><button type="button" class="button" data-secret-cancel>Cancelar</button><button type="submit" class="button button-primary">Continuar</button></div></form></section></div>');
+    const overlay = root.lastElementChild as HTMLElement;
+    const finish = (value: string | null) => { overlay.remove(); resolve(value); };
+    overlay.querySelectorAll('[data-secret-cancel]').forEach((button) => button.addEventListener('click', () => finish(null)));
+    overlay.querySelector('#secret-dialog-form')!.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = (overlay.querySelector('#secret-dialog-value') as HTMLInputElement).value;
+      finish(value || null);
+    });
+    (overlay.querySelector('#secret-dialog-value') as HTMLInputElement).focus();
+  });
+}
+async function toggleDocumentProtection() {
+  if (!state.currentDoc) return;
+  if (state.currentDoc.file.encryption) {
+    if (!state.documentKey) { status('Abra o documento com a senha antes de remover a proteção.', 'error'); return; }
+    if (!window.confirm('Remover a senha? Ao salvar, o Markdown voltará a ficar legível no repositório e no site.')) return;
+    delete state.currentDoc.file.encryption;
+    state.documentKey = null;
+    markDirty();
+    fillMetadata();
+    status('Proteção removida em memória. Salve para gravar o Markdown sem criptografia.', 'warn');
+    return;
+  }
+  const password = await askSecret('Proteger documento', 'Crie uma senha (mínimo de 8 caracteres)');
+  if (!password) return;
+  const confirmation = await askSecret('Confirmar senha', 'Digite a mesma senha novamente');
+  if (!confirmation) return;
+  if (password !== confirmation) { status('As senhas não coincidem.', 'error'); return; }
+  try {
+    const protectedData = await createDocumentEncryption(password);
+    state.currentDoc.file.encryption = protectedData.meta;
+    state.documentKey = protectedData.key;
+    markDirty();
+    fillMetadata();
+    status('Proteção ativada. Salve o documento para criptografar o arquivo Markdown.', 'warn');
+  } catch (error) { status(formatError(error), 'error'); }
+}
 function fillMetadata() {
   const isPost = state.kind === 'post';
   const isProject = state.kind === 'project';
@@ -523,6 +568,11 @@ function fillMetadata() {
     }
   } else if (state.currentDoc) {
     title.value = state.currentDoc.file.title; state.editor?.setMarkdown(state.currentDoc.body);
+    const protectedDocument = Boolean(state.currentDoc.file.encryption);
+    const protectionStatus = $('#document-protection-status');
+    const protectionButton = $('#toggle-document-protection') as HTMLButtonElement | null;
+    if (protectionStatus) protectionStatus.textContent = protectedDocument ? 'Conteúdo criptografado no arquivo Markdown.' : 'Este documento não tem senha.';
+    if (protectionButton) protectionButton.textContent = protectedDocument ? 'Remover senha' : 'Proteger com senha';
     ($('#document-order') as HTMLInputElement).value = String(state.currentDoc.file.order ?? 0);
     ($('#document-published') as HTMLInputElement).checked = Boolean(state.currentDoc.file.published);
     ($('#document-youtube-music') as HTMLInputElement).value = state.currentDoc.file.youtubeMusic ?? '';
@@ -547,6 +597,13 @@ async function openProjectDocument(projectId: string, kind: ProjectDocumentKind,
   const query = new URLSearchParams({ project: projectId, kind, id });
   state.currentProject = await api<Project>('GET', '/api/project/' + encodeURIComponent(projectId));
   state.currentDoc = await api<ProjectDocument>('GET', '/api/project-document?' + query.toString());
+  state.documentKey = null;
+  if (state.currentDoc.file.encryption) {
+    const password = await askSecret('Documento protegido', 'Digite a senha para abrir este documento');
+    if (!password) throw new Error('A abertura do documento protegido foi cancelada.');
+    state.documentKey = await unlockDocument(state.currentDoc.file.encryption, password);
+    state.currentDoc.body = await decryptDocumentBody(state.currentDoc.body, state.documentKey);
+  }
   state.currentPost = null; state.kind = kind; state.preview = false;
   renderWorkspace(); $('#crumb-parent')!.textContent = state.currentProject.file.title; $('#crumb-title')!.textContent = state.currentDoc.file.title;
   state.editor?.setMarkdown(state.currentDoc.body); await loadGitStatus(); await restoreRecoveryIfMatches();
@@ -788,7 +845,11 @@ async function saveCurrent(): Promise<boolean> {
       state.currentProject = await api<Project>('POST', '/api/project/save', { id: state.currentProject.id, file, body });
     } else if (state.currentDoc && state.currentProject) {
       const file: ProjectDocumentMeta = { ...state.currentDoc.file, title, order: Number(($('#document-order') as HTMLInputElement).value) || 0, published: ($('#document-published') as HTMLInputElement).checked, youtubeMusic: ($('#document-youtube-music') as HTMLInputElement).value.trim() || undefined };
-      state.currentDoc = await api<ProjectDocument>('POST', '/api/project-document/save', { projectId: state.currentDoc.projectId, kind: state.currentDoc.kind, id: state.currentDoc.id, file, body });
+      if (file.encryption && !state.documentKey) throw new Error('Desbloqueie novamente o documento antes de salvá-lo.');
+      const storedBody = file.encryption ? await encryptDocumentBody(body, state.documentKey!) : body;
+      state.currentDoc = await api<ProjectDocument>('POST', '/api/project-document/save', { projectId: state.currentDoc.projectId, kind: state.currentDoc.kind, id: state.currentDoc.id, file, body: storedBody });
+      // O editor permanece com o Markdown aberto; a cópia retornada pelo servidor é cifrada.
+      state.currentDoc.body = body;
     } else {
       throw new Error('Não foi possível identificar o documento atual para salvar.');
     }
@@ -1069,7 +1130,7 @@ function showSettings() {
   });
 }
 function showLibrary() {
-  state.editor = null; state.currentPost = null; state.currentProject = null; state.currentDoc = null; state.kind = null; state.preview = false; state.focus = false;
+  state.editor = null; state.currentPost = null; state.currentProject = null; state.currentDoc = null; state.documentKey = null; state.kind = null; state.preview = false; state.focus = false;
   document.documentElement.classList.remove('writer-focus');
   void loadCatalog().then(() => { renderLibrary(); status('Biblioteca atualizada'); }).catch((err) => status(formatError(err), 'error'));
 }
