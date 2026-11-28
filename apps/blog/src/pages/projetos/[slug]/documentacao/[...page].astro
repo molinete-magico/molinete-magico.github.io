@@ -162,9 +162,21 @@ const nextPage = currentIndex >= 0 && currentIndex < currentList.length - 1 ? cu
             </label>
           </details>
         )}
-        <div class="prose">
-          <Content />
-        </div>
+        {(project.data.access || entry.data.encryption) ? (
+          <section class="protected-document" data-protected-document data-meta={JSON.stringify(project.data.access ?? entry.data.encryption)} data-payload={entry.body ?? ''} data-project={project.data.access ? project.id : ''}>
+            <p class="protected-document-note">Este conteúdo está protegido por senha.</p>
+            <form data-unlock-form>
+              <label>Digite a senha para liberar a leitura<input type="password" autocomplete="current-password" required /></label>
+              <button type="submit">Desbloquear conteúdo</button>
+              <p data-unlock-error role="status" aria-live="polite"></p>
+            </form>
+            <div class="prose" data-unlocked-content hidden></div>
+          </section>
+        ) : (
+          <div class="prose">
+            <Content />
+          </div>
+        )}
         <nav class="document-footer" aria-label="Navegação entre páginas">
           {previousPage ? <a href={pageUrl(previousPage.id)}>← {previousPage.data.title}</a> : <span />}
           {nextPage ? <a href={pageUrl(nextPage.id)}>{nextPage.data.title} →</a> : <a href={withBase(`/projetos/${project.id}/`)}>Página do projeto →</a>}
@@ -173,6 +185,11 @@ const nextPage = currentIndex >= 0 && currentIndex < currentList.length - 1 ? cu
     </div>
   </article>
 </BaseLayout>
+
+<script>
+  import { initializeProtectedReader } from '../../../../lib/project-reader';
+  void initializeProtectedReader();
+</script>
 
 <script>
   type YouTubePlayer = {
@@ -317,6 +334,13 @@ const nextPage = currentIndex >= 0 && currentIndex < currentList.length - 1 ? cu
   .document-toc .toc-subheading { padding-left: var(--space-3); }
   .document-toc .toc-subheading a { font-size: 0.82rem; }
   .document-content { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  .protected-document { padding: var(--space-4) 0; border-top: 1px solid var(--border-rest); border-bottom: 1px solid var(--border-rest); }
+  .protected-document-note { color: var(--text-muted); font-family: var(--font-mono); font-size: 0.78rem; }
+  .protected-document form { max-width: 24rem; }
+  .protected-document form label { display: grid; gap: var(--space-2); color: var(--text-secondary); }
+  .protected-document input { width: 100%; padding: 0.6rem 0.7rem; border: 1px solid var(--border-rest); background: var(--bg); color: var(--text-primary); font: inherit; }
+  .protected-document button { margin-top: var(--space-3); padding: 0.55rem 0.8rem; border: 1px solid var(--border-rest); background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+  .protected-document [data-unlock-error] { min-height: 1.2em; color: var(--text-muted); font-size: 0.8rem; }
   .document-content .prose { min-width: 0; max-width: none; padding-left: clamp(12px, 2vw, 24px); }
   .document-content .prose :global(img), .document-content .prose :global(video), .document-content .prose :global(iframe) { max-width: 100%; }
   .reading-music {
