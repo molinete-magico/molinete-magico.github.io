@@ -2,6 +2,7 @@
 title: Na estrada
 published: false
 order: 0
+youtubeMusic: https://youtu.be/KoDtL6BhYbk?si=soudmM8iZ_jjw7RW
 ---
 
 — Me passa a chave de fenda, por favor?
