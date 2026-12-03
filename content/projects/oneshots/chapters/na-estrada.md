@@ -1,6 +1,6 @@
 ---
 title: Na estrada
-published: false
+published: true
 order: 0
 youtubeMusic: https://youtu.be/KoDtL6BhYbk?si=soudmM8iZ_jjw7RW
 ---
