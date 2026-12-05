@@ -51,9 +51,9 @@ Terminamos a cerveja e, depois de deixar a moto em um mecânico convenientemente
 
 — Cala a boca\. Cê me prometeu que a gente ia contar um pro outro o motivo de estar indo pra Alméria\. Bora, abre o bico\.
 
-Estalei a língua e chiei quando ela disse isso\. Eu não estava muito a fim de contar o que ia fazer, principalmente pra alguém de quem não era tão próximo\. Não me leve a mal, ela era minha colega de escola, só não era alguém com quem eu falaria sobre a minha vida\.
+Estalei a língua e chiei quando ela disse isso\. Eu não estava muito a fim de contar o que ia fazer, principalmente pra alguém de quem não era tão próximo\. Não me leve a mal, ela cuidou de uma pessoa que eu queria ajudar, só não era alguém com quem eu falaria sobre a minha vida\.
 
-— Tô indo ver alguém, especificamente uma antiga amiga\. — Marcela olhou pra mim com cara de surpresa \(quem diria que eu tinha amigos\)\. — Ela entrou em contato comigo depois de um tempo sem a gente se falar\.
+— Tô indo ver alguém, especificamente uma antiga conhecida\. — Marcela olhou pra mim com cara de surpresa \(quem diria que eu tinha amigos\)\. — Ela entrou em contato comigo depois de um tempo sem a gente se falar\.
 
 Percebi um olhar meio desconfiado dela sobre mim enquanto ela abria uma latinha de refrigerante, e alguns respingos gelados caíram no meu rosto\.
 
