@@ -63,7 +63,7 @@ Percebi um olhar meio desconfiado dela sobre mim enquanto ela abria uma latinha 
 
 Eu sabia mesmo\. Aquele garoto de touca me dava nos nervos\. Não pensei que ela tinha continuado a ajudar aqueles dois depois de tudo\.
 
-Papeamos por mais um tempo e então ela puxou do meu bolso a caixinha de cigarros e tirou um\. Deixei; nunca vou entender o vício desse pessoal nisso\. Depois da primeira tragada, ela me olhou com enorme satisfação\.
+Papeamos por mais um tempo e então ela puxou do meu bolso a caixinha de cigarros e tirou um\. Deixei, nunca vou entender o vício desse pessoal nisso\. Depois da primeira tragada, ela me olhou com enorme satisfação\.
 
 — Você consegue ser legal às vezes, sabia?
 
