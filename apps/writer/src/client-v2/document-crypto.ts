@@ -56,7 +56,7 @@ export async function unlockDocument(meta: EncryptionMeta, password: string): Pr
     const plaintext = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: toArrayBuffer(fromBase64(meta.verifier.iv)) },
       key,
-      fromBase64(meta.verifier.ciphertext),
+      toArrayBuffer(fromBase64(meta.verifier.ciphertext)),
     );
     if (decoder.decode(plaintext) !== VERIFY_TEXT) throw new Error('Senha incorreta.');
     return key;
@@ -78,7 +78,7 @@ export async function decryptDocumentBody(payload: string, key: CryptoKey): Prom
     const plaintext = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: toArrayBuffer(fromBase64(match[1])) },
       key,
-      fromBase64(match[2]),
+      toArrayBuffer(fromBase64(match[2])),
     );
     return decoder.decode(plaintext);
   } catch {
