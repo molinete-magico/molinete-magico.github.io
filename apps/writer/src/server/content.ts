@@ -427,6 +427,63 @@ export async function saveImage(postId: string, filename: string, buffer: Buffer
   await fs.writeFile(path.join(folder, safe), buffer);
   return safe;
 }
+// Arquivos complementares ficam em public/downloads para serem servidos pelo GitHub Pages.
+// Conteúdos executáveis são armazenados como texto simples; o atributo download preserva
+// o nome/extensão original sem permitir execução no mesmo domínio do site.
+export async function saveDownloadAttachment(
+  scope: 'post' | 'project' | 'document',
+  id: string,
+  filename: string,
+  buffer: Buffer,
+  projectId = '',
+  documentKind: ProjectDocumentKind = 'document',
+): Promise<{ name: string; downloadName: string; url: string }> {
+  if (buffer.length === 0 || buffer.length > 25 * 1024 * 1024) {
+    throw new Error('O arquivo deve ter até 25 MB.');
+  }
+
+  let folderParts: string[];
+  if (scope === 'post') {
+    await resolvePostFile(id);
+    folderParts = ['posts', safeSegment(id, 'post')];
+  } else if (scope === 'project') {
+    await projectFile(id);
+    folderParts = ['projects', safeSegment(id, 'projeto')];
+  } else if (scope === 'document') {
+    await projectFile(projectId);
+    if (!['document', 'chapter', 'supplement'].includes(documentKind)) throw new Error('Tipo de documento inválido.');
+    const markdownPath = documentLocation(projectId, documentKind, id);
+    if (!(await exists(markdownPath))) throw new Error('Documento não encontrado.');
+    await assertPathWithin(projectsRoot(), markdownPath);
+    folderParts = ['projects', safeSegment(projectId, 'projeto'), documentKind, safeSegment(id, 'documento')];
+  } else {
+    throw new Error('Destino do arquivo inválido.');
+  }
+
+  const original = path.basename(filename).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  const extension = path.extname(original).toLowerCase();
+  const rawStem = path.basename(original, path.extname(original));
+  const stem = rawStem.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'arquivo';
+  const safeExtension = /^\.[a-z0-9]{1,12}$/.test(extension) ? extension : '';
+  const downloadName = stem + safeExtension;
+  const isolatedExtensions = new Set(['.html', '.htm', '.svg', '.xhtml', '.xml', '.js', '.mjs', '.cjs', '.css']);
+  const storedSuffix = isolatedExtensions.has(safeExtension) ? safeExtension + '.txt' : safeExtension;
+  const publicRoot = path.join(repoRoot(), 'apps', 'blog', 'public');
+  const folder = path.join(publicRoot, 'downloads', ...folderParts);
+  await fs.mkdir(folder, { recursive: true });
+  await assertPathWithin(publicRoot, folder);
+
+  let name = stem + storedSuffix;
+  let suffix = 2;
+  while (await exists(path.join(folder, name))) name = stem + '-' + suffix++ + storedSuffix;
+  await fs.writeFile(path.join(folder, name), buffer, { flag: 'wx' });
+  const urlParts = ['downloads', ...folderParts, name].map((part) => encodeURIComponent(part));
+  const basePath = (process.env.BASE_PATH ?? '/blog').replace(/^\/+|\/+$/g, '');
+  const prefix = basePath ? '/' + basePath : '';
+  return { name, downloadName, url: prefix + '/' + urlParts.join('/') };
+}
+
 function stringOr(v: unknown, fallback: string): string {
   return typeof v === 'string' && v.trim() !== '' ? v : fallback;
 }

@@ -44,6 +44,8 @@ function inlineMarkdown(node: Node): string {
     }
     case 'A': {
       const href = node.getAttribute('href') ?? '';
+      const download = node.getAttribute('download');
+      if (href && download !== null) return `<a href="${escapeHtml(href)}" download="${escapeHtml(download)}">${children}</a>`;
       return href ? `[${children}](${href.replace(/\)/g, '%29')})` : children;
     }
     case 'IMG': {
