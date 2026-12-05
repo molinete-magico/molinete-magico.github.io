@@ -460,12 +460,12 @@ export async function saveDownloadAttachment(
     throw new Error('Destino do arquivo inválido.');
   }
 
-  const original = path.basename(filename).replace(/[\\u0000-\\u001f\\u007f]/g, '').trim();
+  const original = path.basename(filename).replace(/[\u0000-\u001f\u007f]/g, '').trim();
   const extension = path.extname(original).toLowerCase();
   const rawStem = path.basename(original, path.extname(original));
-  const stem = rawStem.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+  const stem = rawStem.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'arquivo';
-  const safeExtension = /^\\.[a-z0-9]{1,12}$/.test(extension) ? extension : '';
+  const safeExtension = /^\.[a-z0-9]{1,12}$/.test(extension) ? extension : '';
   const downloadName = stem + safeExtension;
   const isolatedExtensions = new Set(['.html', '.htm', '.svg', '.xhtml', '.xml', '.js', '.mjs', '.cjs', '.css']);
   const storedSuffix = isolatedExtensions.has(safeExtension) ? safeExtension + '.txt' : safeExtension;
