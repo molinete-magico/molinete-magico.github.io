@@ -479,7 +479,7 @@ export async function saveDownloadAttachment(
   while (await exists(path.join(folder, name))) name = stem + '-' + suffix++ + storedSuffix;
   await fs.writeFile(path.join(folder, name), buffer, { flag: 'wx' });
   const urlParts = ['downloads', ...folderParts, name].map((part) => encodeURIComponent(part));
-  const basePath = (process.env.BASE_PATH ?? '/blog').replace(/^\\/+|\\/+$/g, '');
+  const basePath = (process.env.BASE_PATH ?? '/blog').replace(/^\/+|\/+$/g, '');
   const prefix = basePath ? '/' + basePath : '';
   return { name, downloadName, url: prefix + '/' + urlParts.join('/') };
 }
