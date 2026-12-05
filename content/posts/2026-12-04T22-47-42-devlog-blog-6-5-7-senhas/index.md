@@ -2,8 +2,10 @@
 title: 'Devlog <blog> #7 - Senhas'
 description: ''
 pubDate: '2026-12-04T22:47:42Z'
+tags:
+  - rambling
 draft: false
-updatedDate: '2026-12-04'
+updatedDate: '2026-12-05'
 ---
 
 Essa daqui foi uma atualização bem rápida, demorei nem duas horas pra programar\.
