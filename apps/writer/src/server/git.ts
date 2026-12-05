@@ -108,7 +108,7 @@ async function doGitStatus(): Promise<GitStatus> {
     .split('\n')
     .filter(Boolean)
     .map((line) => line.slice(3))
-    .filter((p) => p.includes('content/'));
+    .filter((p) => p.includes('content/') || p.startsWith('apps/blog/public/downloads/'));
 
   // Quantos commits à frente/atrás do remoto de upstream.
   let ahead = 0;
@@ -144,7 +144,7 @@ async function doGitStatus(): Promise<GitStatus> {
 // Retorna a mensagem efetivamente usada pelo Git. Se não houver o que
 // commitar (ex.: o post já estava idêntico), não é um erro grave.
 export async function commit(message: string): Promise<string> {
-  await git('add', 'content');
+  await git('add', 'content', 'apps/blog/public/downloads');
   const subject = message.trim() || 'alterações no conteúdo';
   try {
     await git('commit', '-m', subject, '--no-verify');
