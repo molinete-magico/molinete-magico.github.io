@@ -3,7 +3,7 @@ title: 'Devlog <blog> #7 - Senhas'
 description: ''
 pubDate: '2026-12-04T22:47:42Z'
 tags:
-  - rambling
+  - devlog
 draft: false
 updatedDate: '2026-12-05'
 ---
