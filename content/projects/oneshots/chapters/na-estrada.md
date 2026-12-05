@@ -9,9 +9,9 @@ youtubeMusic: https://youtu.be/KoDtL6BhYbk?si=soudmM8iZ_jjw7RW
 
 Eu a escutei falando enquanto o vento do deserto batia na minha cara, arrancando o pano que protegia meu rosto\. Os cabelos loiros, rebeldes, cobriam os olhos e a boca dela\.
 
-— Aí, não é culpa minha que a tua moto deu pau no meio do deserto, nem era pra eu estar te ajudando\! — Respondi, reclamando, enquanto pegava a chave de fenda e me ajoelhava perto do motor da moto, a boca secando com a falta de umidade\. — Porra, não tem jeito de pelo menos a gente chegar num posto não?
+— Aí, não é culpa minha que a tua moto deu pau no meio do deserto, nem era pra eu estar te ajudando\! — Respondi, reclamando, enquanto pegava a chave de fenda e entregava a chave para ela, a boca secando com a falta de umidade\. — Porra, não tem jeito de pelo menos a gente chegar num posto não?
 
-Ela me olhou com uma expressão decepcionada e desolada, as mãos cobertas por uma fina camada de óleo\.
+Ela me olhou com uma expressão decepcionada e desolada, as mãos cobertas por uma fina camada de óleo, sujando a chave\.
 
 — Oh, merda\. — Marcela se sentou pra trás, de súbito, tirando o casaco de couro da cintura e se cobrindo para evitar que a areia entrasse nos olhos\. — Dêzinho, você vai ter que arranjar um motor novo com essa sua cabeça genial aí, sei que você consegue\.
 
