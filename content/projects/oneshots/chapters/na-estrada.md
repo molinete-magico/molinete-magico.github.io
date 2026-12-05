@@ -61,7 +61,7 @@ Percebi um olhar meio desconfiado dela sobre mim enquanto ela abria uma latinha 
 
 — Ah, bom\. — Respondeu ela, com cara de satisfeita\. — Eu vou encontrar dois amigos, especificamente dois irmãos\. Você sabe muito bem quem são\.
 
-E eu sabia muito bem\. Aquele garoto de touca me dava nos nervos, que cara chorão\.\.\.
+E eu sabia mesmo\. Aquele garoto de touca me dava nos nervos\.
 
 Papeamos por mais um tempo e então ela puxou do meu bolso a caixinha de cigarros e tirou um\. Deixei; nunca vou entender o vício desse pessoal nisso\. Depois da primeira tragada, ela me olhou com enorme satisfação\.
 
