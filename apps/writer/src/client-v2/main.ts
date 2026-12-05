@@ -513,7 +513,7 @@ function askSecret(title: string, label: string): Promise<string | null> {
 }
 async function toggleDocumentProtection() {
   if (!state.currentDoc) return;
-  if (state.currentProject?.file.access) { status('A senha do projeto já protege este documento.', 'warn'); return; }
+  if (state.currentProject?.file.access || state.currentDoc?.file.encryption) { status('A senha do projeto já protege este documento.', 'warn'); return; }
   if (state.currentDoc.file.encryption) {
     if (!state.documentKey) { status('Abra o documento com a senha antes de remover a proteção.', 'error'); return; }
     if (!window.confirm('Remover a senha? Ao salvar, o Markdown voltará a ficar legível no repositório e no site.')) return;
