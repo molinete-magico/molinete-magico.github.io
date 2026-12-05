@@ -16,10 +16,18 @@ function fromBase64(value: string): Uint8Array {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
+// Web Crypto's newer TypeScript definitions require an ArrayBuffer-backed view.
+// Copying keeps the bytes identical while avoiding ArrayBufferLike incompatibilities.
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: ITERATIONS, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: toArrayBuffer(salt), iterations: ITERATIONS, hash: 'SHA-256' },
     material,
     { name: 'AES-GCM', length: 256 },
     false,
@@ -32,7 +40,7 @@ export async function createDocumentEncryption(password: string): Promise<{ meta
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await deriveKey(password, salt);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(VERIFY_TEXT));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: toArrayBuffer(iv) }, key, encoder.encode(VERIFY_TEXT));
   return {
     key,
     meta: { version: 1, salt: toBase64(salt), verifier: { iv: toBase64(iv), ciphertext: toBase64(new Uint8Array(ciphertext)) } },
@@ -46,7 +54,7 @@ export async function unlockDocument(meta: EncryptionMeta, password: string): Pr
   const key = await deriveKey(password, fromBase64(meta.salt));
   try {
     const plaintext = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: fromBase64(meta.verifier.iv) },
+      { name: 'AES-GCM', iv: toArrayBuffer(fromBase64(meta.verifier.iv)) },
       key,
       fromBase64(meta.verifier.ciphertext),
     );
@@ -59,7 +67,7 @@ export async function unlockDocument(meta: EncryptionMeta, password: string): Pr
 
 export async function encryptDocumentBody(markdown: string, key: CryptoKey): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(markdown));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: toArrayBuffer(iv) }, key, encoder.encode(markdown));
   return 'MOLINAS_ENC_V1:' + toBase64(iv) + ':' + toBase64(new Uint8Array(ciphertext));
 }
 
@@ -68,7 +76,7 @@ export async function decryptDocumentBody(payload: string, key: CryptoKey): Prom
   if (!match) throw new Error('O conteúdo protegido está em um formato inválido.');
   try {
     const plaintext = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: fromBase64(match[1]) },
+      { name: 'AES-GCM', iv: toArrayBuffer(fromBase64(match[1])) },
       key,
       fromBase64(match[2]),
     );
