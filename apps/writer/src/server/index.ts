@@ -38,6 +38,7 @@ import {
   saveProjectDocument,
   saveProjectProtection,
   saveProjectDocumentImage,
+  saveDownloadAttachment,
 } from './content.ts';
 import { gitStatus, commit, push, canPush, pull } from './git.ts';
 import type { PostMeta, ProjectDocumentKind, ProjectMeta, ProjectDocumentMeta } from '../shared/types.ts';
@@ -551,6 +552,28 @@ app.post('/api/post/:id/image', async (c) => {
     const name = await saveImage(c.req.param('id'), file.name, Buffer.from(await file.arrayBuffer()));
     return c.json({ name, alt: path.basename(name, path.extname(name)) }, 201);
   } catch (err) { return c.json({ error: (err as Error).message }, 400); }
+});
+
+
+app.post('/api/attachment', async (c) => {
+  try {
+    const form = await c.req.formData();
+    const file = form.get('file');
+    const scope = String(form.get('scope') ?? '');
+    const id = String(form.get('id') ?? '');
+    const projectId = String(form.get('projectId') ?? '');
+    const kind = String(form.get('kind') ?? 'document') as ProjectDocumentKind;
+    if (!(file instanceof File)) return c.json({ error: 'Escolha um arquivo para anexar.' }, 400);
+    if (!['post', 'project', 'document'].includes(scope) || !id) return c.json({ error: 'Documento de destino inválido.' }, 400);
+    if (file.size === 0 || file.size > 25 * 1024 * 1024) return c.json({ error: 'O arquivo deve ter até 25 MB.' }, 413);
+    if (scope === 'document' && (!projectId || !['document', 'chapter', 'supplement'].includes(kind))) {
+      return c.json({ error: 'Projeto ou documento inválido.' }, 400);
+    }
+    const saved = await saveDownloadAttachment(scope as 'post' | 'project' | 'document', id, file.name, Buffer.from(await file.arrayBuffer()), projectId, kind);
+    return c.json(saved, 201);
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
+  }
 });
 
 // --- Git ------------------------------------------------------------------
