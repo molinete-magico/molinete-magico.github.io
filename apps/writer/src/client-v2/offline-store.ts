@@ -3,11 +3,11 @@
  *
  * This database is deliberately separate from Cache Storage: records here
  * are application data that must survive browser restarts and SW updates.
- * Schema version 1 reserves stores for the selective library, binary assets,
+ * Schema version 2 repairs and reserves stores for the selective library, binary assets,
  * durable operations, trash, metadata and emergency recovery.
  */
 const DATABASE_NAME = 'writer-v2-local';
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 
 type StoreName = 'catalog' | 'documents' | 'assets' | 'operations' | 'trash' | 'meta' | 'recovery';
 

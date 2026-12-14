@@ -734,10 +734,22 @@ window.addEventListener('beforeunload', (event) => {
 async function restoreRecoveryIfMatches() {
   if (state.currentDoc?.file.encryption) return;
   const indexedRecovery = await readRecovery<Record<string, unknown>>().catch(() => null);
-  const raw = storageGet('writer-v2-recovery') ?? (indexedRecovery ? JSON.stringify(indexedRecovery) : null);
-  if (!raw || !state.kind) return;
+  const legacyRaw = storageGet('writer-v2-recovery');
+  let legacyRecovery: Record<string, unknown> | null = null;
   try {
-    const recovery = JSON.parse(raw) as {id?: string; kind?: string; projectId?: string; body?: string; title?: string; timestamp?: number; meta?: Record<string, unknown>};
+    legacyRecovery = legacyRaw ? JSON.parse(legacyRaw) as Record<string, unknown> : null;
+  } catch {
+    legacyRecovery = null;
+  }
+  // localStorage remains a fallback, but an older snapshot must not shadow IndexedDB.
+  const indexedTimestamp = Number(indexedRecovery?.timestamp ?? 0);
+  const legacyTimestamp = Number(legacyRecovery?.timestamp ?? 0);
+  const recoveryValue = indexedTimestamp > legacyTimestamp
+    ? indexedRecovery
+    : (legacyRecovery ?? indexedRecovery);
+  if (!recoveryValue || !state.kind) return;
+  try {
+    const recovery = recoveryValue as {id?: string; kind?: string; projectId?: string; body?: string; title?: string; timestamp?: number; meta?: Record<string, unknown>};
     const projectId = state.currentDoc?.projectId ?? state.currentProject?.id ?? '';
     if (recovery.id !== activeId() || recovery.kind !== state.kind || recovery.projectId !== projectId) return;
     const when = recovery.timestamp ? new Date(recovery.timestamp).toLocaleString('pt-BR') : 'recentemente';

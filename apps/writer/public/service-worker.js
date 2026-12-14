@@ -17,11 +17,35 @@ function assetKey(url) {
   return normalized.href;
 }
 
+const DATABASE_VERSION = 2;
+const OFFLINE_STORES = [
+  ['catalog', 'key'],
+  ['documents', 'key'],
+  ['assets', 'key'],
+  ['operations', 'id'],
+  ['trash', 'id'],
+  ['meta', 'key'],
+  ['recovery', 'key']
+];
+
 function openOfflineDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE_NAME);
-    request.onsuccess = () => resolve(request.result);
+    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      for (const [name, keyPath] of OFFLINE_STORES) {
+        if (!database.objectStoreNames.contains(name)) {
+          database.createObjectStore(name, { keyPath });
+        }
+      }
+    };
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onversionchange = () => database.close();
+      resolve(database);
+    };
     request.onerror = () => reject(request.error || new Error('IndexedDB indisponível'));
+    request.onblocked = () => reject(new Error('Feche outras abas do Writer para atualizar o armazenamento offline.'));
   });
 }
 

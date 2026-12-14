@@ -53,12 +53,18 @@ test('recovers unsaved edits after reload and reopening the same post', async ({
     });
   }, { timeout: 10_000 });
 
-  // Remove a cópia legada: a restauração seguinte precisa vir do IndexedDB.
-  await page.evaluate(() => localStorage.removeItem('writer-v2-recovery'));
+  // Simulate an older localStorage copy. The newer IndexedDB snapshot must win.
+  await page.evaluate(() => {
+    const legacy = JSON.parse(localStorage.getItem('writer-v2-recovery')!);
+    legacy.body = 'texto legado antigo';
+    legacy.timestamp = Date.now() - 60_000;
+    localStorage.setItem('writer-v2-recovery', JSON.stringify(legacy));
+  });
   await page.reload();
   await expect(page.locator('[data-kind="post"][data-id="e2e-post"]')).toBeVisible();
   await page.locator('[data-kind="post"][data-id="e2e-post"]').click();
   await expect(page.locator('.block-editor-canvas')).toContainText('recuperação local');
+  await expect(page.locator('.block-editor-canvas')).not.toContainText('texto legado antigo');
   await expect(page.locator('#status-line')).toContainText('não salvas');
 });
 

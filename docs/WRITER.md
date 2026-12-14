@@ -181,7 +181,7 @@ que ainda esteja aberta durante a escrita.
 
 ### Dados locais e recuperação
 
-O banco IndexedDB `writer-v2-local` usa schema version 1 e tem stores para
+O banco IndexedDB `writer-v2-local` usa schema version 2 e tem stores para
 catálogo, documentos, assets, operações, lixeira, metadados e recuperação.
 A recuperação de emergência é escrita no IndexedDB e também mantém a cópia
 legada em `localStorage`; a leitura continua compatível com recuperações
@@ -228,18 +228,22 @@ textos e escolher explicitamente **Manter local** ou **Usar remota**. A escolha
 local atualiza a base conhecida e exige nova sincronização; a escolha remota
 remove a operação divergente e atualiza a cópia local.
 
-Quando não há conflito, as alterações são enviadas ao servidor configurado.
-O fluxo de sincronização atual ainda utiliza o Hono local e o Git CLI da máquina
-para criar commit e push. A fila só é removida depois de confirmar essas
-operações; falhas mantêm os dados locais para nova tentativa.
+Quando não há conflito, as alterações são enviadas ao backend selecionado.
+No modo cloud, `/api/sync` valida novamente os SHAs-base e usa a GitHub App
+para criar blobs, uma tree e um commit na branch configurada (por padrão,
+`main`). O update da referência não usa force; se a branch avançar em
+concorrência, o GitHub rejeita a operação e os dados locais permanecem na fila.
+No modo local, o Writer continua usando o Git CLI da máquina. A fila só é
+removida depois da confirmação da operação remota.
 
 ### Segurança e limitações
 
 - O módulo AES-GCM/PBKDF2 existente foi preservado; o cache guarda respostas
   dos documentos protegidos na forma cifrada recebida do servidor.
-- O backend ainda é local: utiliza filesystem e Git CLI. Não há ainda provider
-  GitHub API para ambiente serverless, autenticação OAuth/GitHub App nem deploy
-  Vercel configurado.
+- O modo cloud usa `cloud-app.ts` e `GitHubAppProvider`; o modo local continua
+  usando filesystem e Git CLI. O frontend não recebe tokens GitHub: o backend
+  troca a autenticação OAuth por uma sessão `HttpOnly/Secure/SameSite` e usa
+  um token curto da instalação GitHub App, restrito ao repositório configurado.
 - A lixeira recuperável sincronizada, exclusão offline, criação offline,
   movimentação/renomeação offline e uploads binários offline ainda não foram
   implementados.
@@ -256,3 +260,30 @@ E2E de recuperação e salvamento, validação do PWA offline, sincronização m
 e conflito, build do Writer, build Astro e verificação de links. O `npm audit`
 do repositório ainda reporta vulnerabilidades em dependências existentes e
 bloqueia o gate final; consulte a execução atual do workflow antes de mesclar.
+
+
+### Modo cloud e implantação Vercel
+
+O modo cloud usa o Hono exportado em `index.ts` na raiz do repositório.
+O diretório `public/` é gerado pelo comando `npm run build:writer:vercel`:
+ele recebe o shell V2, os bundles, o manifest, o ícone e o Service Worker.
+O Digital Garden continua no GitHub Pages; não é transferido para a Vercel.
+
+O backend cloud exige uma GitHub App instalada somente no repositório do
+Digital Garden e as variáveis de `.env.example`: OAuth client ID/secret,
+callback URL, usuário autorizado, segredo de sessão, App ID, chave privada,
+installation ID, owner/repo/branch e origem pública do Writer. O token de
+instalação solicitado pelo backend pede somente `contents: write` e
+`metadata: read` para o repositório configurado.
+
+O código de implantação está preparado, mas não há ainda projeto Vercel
+conectado a este repositório nem variáveis de ambiente cloud configuradas.
+A primeira publicação requer criar/linkar o projeto Vercel, configurar as
+variáveis e instalar a GitHub App. Nenhum deploy foi declarado ou realizado.
+
+**Limitações atuais do modo cloud:** a sincronização aceita atualizações de
+documentos existentes que foram baixados e armazenados localmente. Criação de
+posts/projetos/capítulos, exclusões e lixeira sincronizada, renomeação/movimento,
+uploads de imagens/anexos e a publicação de novos conteúdos ainda precisam ser
+implementados no provider cloud. Os links de anexos e recursos externos não
+são incluídos no download offline seletivo.
