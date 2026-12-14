@@ -443,9 +443,19 @@ async function purgeExpiredTrash(): Promise<void> {
   const now = Date.now();
   const items = await listRecords<OfflineTrashItem>('trash').catch(() => []);
   for (const item of items) {
-    if (item.state === 'synced' && typeof item.expiresAt === 'number' && item.expiresAt <= now) {
-      await removeRecord('trash', item.id);
+    if (item.state !== 'synced' || typeof item.expiresAt !== 'number' || item.expiresAt > now) continue;
+    for (const file of item.files) {
+      const store = apiCacheStore(file.targetUrl);
+      if (store) await removeRecord(store, 'api:' + file.targetUrl);
     }
+    if (item.resourceKey.startsWith('post:')) {
+      await removeRecord('catalog', 'selection:post:' + item.resourceKey.slice(5));
+    } else if (item.resourceKey.startsWith('project:')) {
+      await removeRecord('catalog', 'selection:project:' + item.resourceKey.slice(8));
+    }
+    // Binary assets are deliberately retained until shared-resource references
+    // can be proven absent from every remaining document.
+    await removeRecord('trash', item.id);
   }
 }
 
@@ -624,6 +634,9 @@ async function synchronizeCloudOperations(
   const blockedTrashIds = new Set<string>();
   let failures = 0;
   let conflicts = operations.filter((operation) => operation.state === 'conflict').length;
+  for (const operation of operations) {
+    if (operation.state === 'conflict' && operation.trashId) blockedTrashIds.add(operation.trashId);
+  }
 
   for (const operation of operations) {
     if (operation.state === 'conflict') continue;
