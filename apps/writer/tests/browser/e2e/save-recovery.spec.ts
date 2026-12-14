@@ -248,11 +248,17 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
   let syncedPost: Record<string, unknown> | null = null;
   let syncPayload: Record<string, unknown> | null = null;
 
-  await page.route('**/api/settings', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
-  }));
+  await page.route('**/api/settings', async (route) => {
+    if (!await page.evaluate(() => navigator.onLine)) {
+      await route.abort('failed');
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+    });
+  });
 
   await page.route('**/api/post/e2e-post', async (route) => {
     const response = await route.fetch();
@@ -288,6 +294,18 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
   await expect(page.locator('#publish-document')).toHaveText('Preparar sincronização');
   await page.locator('#publish-document').click();
   await expect(page.locator('#status-line')).toContainText('pendentes de sincronização');
+
+  await page.locator('#back-library').click();
+  await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
+  await expect(page.locator('#create-post')).toBeHidden();
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
+  await expect(page.locator('#create-post')).toBeHidden();
+  await expect(page.locator('#create-project')).toBeHidden();
+  await page.locator('[data-kind="post"][data-id="e2e-post"]').click();
+  await expect(page.locator('#attach-file')).toHaveCount(0);
+  await page.context().setOffline(false);
 
   const pendingBeforeSync = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
