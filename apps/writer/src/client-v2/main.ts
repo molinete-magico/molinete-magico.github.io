@@ -20,6 +20,7 @@ function storageRemove(key: string): void {
   if (key === 'writer-v2-recovery') void clearRecoveryRecord().catch(() => { /* localStorage remains the fallback */ });
 }
 const app = $('#app')!;
+let backendMode: 'local' | 'cloud' = 'local';
 const state: {
   posts: PostListItem[]; projects: ProjectListItem[]; currentPost: Post | null;
   currentProject: Project | null; currentDoc: ProjectDocument | null;
@@ -80,6 +81,11 @@ async function cacheApiResponse(url: string, value: unknown): Promise<void> {
   if (!store) return;
   await writeRecord(store, { key: 'api:' + url, value, cachedAt: Date.now() });
 }
+async function readPendingLocalResponse<T>(url: string): Promise<T | null> {
+  const operations = await listRecords<OfflineSaveOperation>('operations').catch(() => []);
+  if (!operations.some((operation) => operation.targetUrl === url && operation.state !== 'applied')) return null;
+  return readCachedApiResponse<T>(url);
+}
 let offlineSaveQueued = false;
 
 interface OfflineSaveOperation {
@@ -88,6 +94,8 @@ interface OfflineSaveOperation {
   type: 'update';
   url: string;
   targetUrl: string;
+  path: string;
+  baseSha: string | null;
   body: Record<string, unknown>;
   base: Record<string, unknown>;
   state: 'pending' | 'applied' | 'conflict' | 'failed';
@@ -150,6 +158,8 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
     type: 'update',
     url,
     targetUrl,
+    path: String(base.path ?? ''),
+    baseSha: typeof base._sha === 'string' ? base._sha : null,
     body,
     base,
     state: existing?.state === 'conflict' ? 'conflict' : 'pending',
@@ -169,6 +179,7 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
 }
 
 function sameRemoteDocument(remote: Record<string, unknown>, base: Record<string, unknown>): boolean {
+  if (typeof base._sha === 'string' && remote._sha !== base._sha) return false;
   return String(remote.body ?? '') === String(base.body ?? '') &&
     JSON.stringify(remote.file ?? {}) === JSON.stringify(base.file ?? {});
 }
@@ -249,6 +260,141 @@ async function resolveOfflineConflict(
   await renderOfflineConflicts();
 }
 
+async function synchronizeCloudOperations(
+  operations: OfflineSaveOperation[],
+  report: (message: string, mode?: 'ok' | 'warn' | 'error') => void,
+): Promise<void> {
+  const ready: OfflineSaveOperation[] = [];
+  let failures = 0;
+  let conflicts = operations.filter((operation) => operation.state === 'conflict').length;
+
+  for (const operation of operations) {
+    if (operation.state === 'conflict') continue;
+    if (operation.state === 'applied') continue;
+    if (!operation.path || !operation.baseSha) {
+      operation.state = 'failed';
+      operation.error = 'A cópia local não contém a referência da versão remota. Baixe o documento novamente antes de sincronizar.';
+      operation.updatedAt = Date.now();
+      await writeRecord('operations', operation);
+      failures += 1;
+      continue;
+    }
+
+    try {
+      const response = await fetch(operation.targetUrl, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('Não foi possível consultar a versão remota (HTTP ' + response.status + ').');
+      const remote = await response.json() as Record<string, unknown>;
+      if (!sameRemoteDocument(remote, operation.base)) {
+        operation.state = 'conflict';
+        operation.error = 'O documento mudou remotamente desde a última cópia local.';
+        operation.remoteSnapshot = remote;
+        operation.updatedAt = Date.now();
+        await writeRecord('operations', operation);
+        conflicts += 1;
+      } else {
+        ready.push(operation);
+      }
+    } catch (error) {
+      operation.state = 'failed';
+      operation.error = formatError(error);
+      operation.updatedAt = Date.now();
+      await writeRecord('operations', operation);
+      failures += 1;
+    }
+  }
+
+  if (!ready.length) {
+    await renderOfflineConflicts();
+    report(
+      conflicts
+        ? conflicts + ' conflito(s) preservado(s)' + (failures ? '; ' + failures + ' falha(s) de consulta.' : '.')
+        : 'Nenhuma atualização pronta para sincronizar. ' + failures + ' operação(ões) continuam na fila.',
+      conflicts ? 'warn' : 'error',
+    );
+    return;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        message: 'Writer: sincronização manual (' + ready.length + ' documento(s))',
+        operations: ready.map((operation) => ({
+          id: operation.id,
+          type: operation.type,
+          path: operation.path,
+          baseSha: operation.baseSha,
+          url: operation.url,
+          body: operation.body,
+        })),
+      }),
+    });
+  } catch (error) {
+    report('Não foi possível conectar ao backend cloud. A fila local foi preservada: ' + formatError(error), 'error');
+    return;
+  }
+
+  const result = await response.json().catch(() => ({})) as { error?: string; commitSha?: string };
+  if (!response.ok) {
+    if (response.status === 409) {
+      for (const operation of ready) {
+        try {
+          const remoteResponse = await fetch(operation.targetUrl, { cache: 'no-store' });
+          if (!remoteResponse.ok) continue;
+          const remote = await remoteResponse.json() as Record<string, unknown>;
+          if (!sameRemoteDocument(remote, operation.base)) {
+            operation.state = 'conflict';
+            operation.error = 'O documento mudou remotamente durante a sincronização.';
+            operation.remoteSnapshot = remote;
+            operation.updatedAt = Date.now();
+            await writeRecord('operations', operation);
+            conflicts += 1;
+          }
+        } catch {
+          // The queued local version is kept unchanged when remote verification fails.
+        }
+      }
+    }
+    await renderOfflineConflicts();
+    report(
+      result.error || 'O backend cloud não confirmou a sincronização. As alterações continuam guardadas neste dispositivo.',
+      response.status === 409 ? 'warn' : 'error',
+    );
+    return;
+  }
+
+  await Promise.all(ready.map((operation) => removeRecord('operations', operation.id)));
+  for (const operation of ready) {
+    try {
+      const remoteResponse = await fetch(operation.targetUrl, { cache: 'no-store' });
+      if (remoteResponse.ok) {
+        const saved = await remoteResponse.json();
+        await cacheApiResponse(operation.targetUrl, saved);
+      }
+    } catch {
+      // The commit is authoritative; cache refresh can happen on next online read.
+    }
+  }
+
+  try {
+    await loadCatalog();
+    await loadGitStatus();
+  } catch {
+    // The commit is confirmed; local editor and queued document snapshots remain safe.
+  }
+  await renderOfflineConflicts();
+  report(
+    ready.length + ' documento(s) sincronizado(s) no GitHub. Commit ' + String(result.commitSha ?? '').slice(0, 7) + '.',
+    'ok',
+  );
+}
+
 async function synchronizeOfflineChanges(): Promise<void> {
   const settingsStatus = $('#settings-status');
   const report = (message: string, mode: 'ok' | 'warn' | 'error' = 'ok') => {
@@ -274,9 +420,14 @@ async function synchronizeOfflineChanges(): Promise<void> {
     return;
   }
 
+  report('Verificando ' + operations.length + ' operação(ões) offline…', 'warn');
+  if (backendMode === 'cloud') {
+    await synchronizeCloudOperations(operations, report);
+    return;
+  }
+
   let conflicts = 0;
   let failures = 0;
-  report('Verificando ' + operations.length + ' operação(ões) offline…', 'warn');
 
   for (const operation of operations) {
     if (operation.state === 'conflict') {
@@ -361,6 +512,16 @@ async function synchronizeOfflineChanges(): Promise<void> {
   await renderOfflineConflicts();
 }
 async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
+  if (backendMode === 'cloud' && method === 'GET') {
+    const pending = await readPendingLocalResponse<T>(url);
+    if (pending !== null) return pending;
+  }
+  if (backendMode === 'cloud' && method === 'POST' && offlineSaveTarget(url, (body && typeof body === 'object' ? body : {}) as Record<string, unknown>)) {
+    const queued = await queueOfflineSave(url, body);
+    if (queued !== null) return queued as T;
+    throw new Error('Este documento precisa ser baixado para a biblioteca offline antes de ser editado no modo cloud.');
+  }
+
   const headers: Record<string, string> = {};
   let payload: BodyInit | undefined;
   if (body instanceof FormData) payload = body;
@@ -1842,10 +2003,26 @@ function showSettings() {
     catch (err) { ($('#settings-status')!).textContent = formatError(err); }
   });
 }
+async function loadBackendMode(): Promise<void> {
+  try {
+    const response = await fetch('/api/settings', { cache: 'no-store' });
+    if (!response.ok) return;
+    const settings = await response.json() as { mode?: string };
+    backendMode = settings.mode === 'cloud' ? 'cloud' : 'local';
+  } catch {
+    // A cached offline session can still open the app; failed writes queue locally.
+  }
+}
+
 function showLibrary() {
   state.editor = null; state.currentPost = null; state.currentProject = null; state.currentDoc = null; state.documentKey = null; state.projectKey = null; state.projectKeyId = null; state.kind = null; state.preview = false; state.focus = false;
   document.documentElement.classList.remove('writer-focus');
-  void loadCatalog().then(() => { renderLibrary(); status('Biblioteca atualizada'); }).catch((err) => status(formatError(err), 'error'));
+  void (async () => {
+    await loadBackendMode();
+    await loadCatalog();
+    renderLibrary();
+    status(backendMode === 'cloud' ? 'Biblioteca conectada ao GitHub' : 'Biblioteca atualizada');
+  })().catch((err) => status(formatError(err), 'error'));
 }
 document.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
