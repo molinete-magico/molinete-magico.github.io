@@ -260,8 +260,15 @@ removida depois da confirmação da operação remota.
   usando filesystem e Git CLI. O frontend não recebe tokens GitHub: o backend
   troca a autenticação OAuth por uma sessão `HttpOnly/Secure/SameSite` e usa
   um token curto da instalação GitHub App, restrito ao repositório configurado.
-- A criação offline de conteúdo e a lixeira sincronizada para Markdown estão
-  implementadas no modo cloud. Renomeação/movimentação, uploads binários,
+- A criação offline, a lixeira Markdown e a fila de uploads binários estão
+  implementadas no modo cloud. Imagens de posts/projetos/documentos, banners e
+  anexos de download entram na fila local e só são publicados pelo comando de
+  sincronização manual. Cada arquivo pode ter até 2 MB; lotes grandes são
+  reduzidos no cliente para respeitar o limite HTTP. GIF mantém os bytes
+  originais; os demais formatos de imagem aceitos são preparados em WebP quando
+  possível. O backend rejeita caminhos fora das pastas permitidas e não
+  sobrescreve arquivos existentes.
+- Renomeação/movimentação cloud, alterações cloud de proteção de documentos,
   downloads recursivos de anexos externos e exclusão/limpeza de binários ainda
   estão pendentes.
 - O PWA precisa ser servido em HTTPS (ou localhost no próprio dispositivo) para
@@ -307,12 +314,14 @@ workflow existente do GitHub Actions.
 
 **Limitações atuais do modo cloud:** criação de posts/projetos/capítulos e
 suplementos, edição offline de documentos baixados, sincronização manual de
-atualizações e exclusões Markdown por lixeira recuperável estão habilitadas.
-Continuam pendentes renomeação/movimentação cloud, uploads de imagens/anexos,
-alterações cloud de proteção de documentos e download recursivo de anexos
-externos. A exclusão de projeto não remove binários; eles permanecem no
-repositório para proteger recursos que podem ser compartilhados. Imagens e
-anexos que já foram baixados continuam disponíveis offline.
+atualizações e exclusões Markdown por lixeira recuperável e fila manual de
+uploads de imagens/anexos estão habilitadas. Uploads aceitam arquivos de até
+2 MB por item e não substituem silenciosamente caminhos existentes. Continuam
+pendentes renomeação/movimentação cloud, alterações cloud de proteção de
+documentos e download recursivo de anexos externos. A exclusão de projeto não
+remove binários; eles permanecem no repositório para proteger recursos que
+podem ser compartilhados. Imagens e anexos que já foram baixados continuam
+disponíveis offline.
 
 
 ### Backend cloud e implantação Vercel
