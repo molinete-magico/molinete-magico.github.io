@@ -824,3 +824,79 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   await expect(page.locator('.block-editor-canvas')).toContainText('Texto original.');
   await expect(page.locator('#publish-document')).toHaveText('Preparar sincronização');
 });
+
+
+test('cloud attachment stays local until manual sync and is sent as a binary asset', async ({ page }) => {
+  let syncPayload: Record<string, unknown> | null = null;
+  const fileBytes = Buffer.from('<!doctype html><title>Guia</title><p>Arquivo de teste</p>', 'utf8');
+
+  await page.route('**/api/settings', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+  }));
+  await page.route('**/api/sync', async (route) => {
+    syncPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, commitSha: 'asset-upload-commit' }),
+    });
+  });
+
+  await openTestPost(page);
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('#attach-file').click(),
+  ]);
+  await chooser.setFiles({ name: 'manual.html', mimeType: 'text/html', buffer: fileBytes });
+  await page.locator('#text-dialog-value').fill('Baixar guia');
+  await page.locator('#text-dialog-form button[type="submit"]').click();
+  await expect(page.locator('.block-editor-canvas')).toContainText('Baixar guia');
+
+  const queued = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<Array<{type:string;path:string;body:{content:string;mime:string}}>>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result as Array<{type:string;path:string;body:{content:string;mime:string}}> );
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return rows;
+  });
+  expect(queued).toHaveLength(1);
+  expect(queued[0].type).toBe('asset');
+  expect(queued[0].path).toMatch(/^apps\\/blog\\/public\\/downloads\\/\\d+-manual\\.html$/);
+  expect(queued[0].body.mime).toBe('text/html');
+  expect(queued[0].body.content).toBe(fileBytes.toString('base64'));
+
+  await page.locator('#settings-toggle').click();
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#settings-status')).toContainText('1 arquivo(s) sincronizado(s) no GitHub', { timeout: 10_000 });
+
+  expect(syncPayload).not.toBeNull();
+  const operations = syncPayload!.operations as Array<Record<string, unknown>>;
+  expect(operations).toHaveLength(1);
+  expect(operations[0].type).toBe('asset');
+  expect((operations[0].body as Record<string, unknown>).content).toBe(fileBytes.toString('base64'));
+
+  const remaining = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return rows;
+  });
+  expect(remaining).toHaveLength(0);
+});
