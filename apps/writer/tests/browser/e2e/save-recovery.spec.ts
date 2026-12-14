@@ -220,6 +220,8 @@ test('preserves a concurrent remote edit as a conflict until the user chooses a 
   await expect(page.locator('#offline-conflicts')).toContainText('alteração local');
 
   await page.locator('[data-conflict-choice="local"]').click();
+  await expect(page.locator('#offline-conflicts')).toBeEmpty({ timeout: 5_000 });
+  await expect(page.locator('#status-line')).toContainText('Versão local preservada');
   const queued = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('writer-v2-local');
