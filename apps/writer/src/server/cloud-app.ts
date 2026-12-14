@@ -598,17 +598,23 @@ app.get('/api/post-banner', async (c) => {
     const gh = provider();
     const snapshot = await gh.getSnapshot();
     const postFile = postPath(snapshot, c.req.query('post') ?? '');
-    const folder = postFile.endsWith('/index.md') ? postFile.slice(0, -'index.md'.length).replace(/\/$/, '') : 'content/posts';
+    const folder = postFile.endsWith('/index.md')
+      ? postFile.slice(0, -'index.md'.length).replace(/\/$/, '')
+      : 'content/posts/' + (c.req.query('post') ?? '');
+    const folders = folder === 'content/posts' ? [folder] : [folder, 'content/posts'];
     const fixedNames = ['banner.webp', 'banner.png', 'banner.jpg', 'banner.jpeg', 'banner.gif', 'banner.avif'];
-    const versionedNames = snapshot.entries
-      .map((entry) => entry.path.slice(folder.length + 1))
-      .filter((name) => /^banner-\d+\.(?:jpe?g|png|webp|gif|avif)$/i.test(name))
-      .sort((a, b) => b.localeCompare(a));
-    for (const name of [...versionedNames, ...fixedNames]) {
-      const file = await gh.readFile(folder + '/' + name, snapshot);
-      if (file) return new Response(new Uint8Array(file.bytes), {
-        headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Writer-Banner': name },
-      });
+    for (const candidate of folders) {
+      const versionedNames = snapshot.entries
+        .filter((entry) => entry.path.startsWith(candidate + '/'))
+        .map((entry) => entry.path.slice(candidate.length + 1))
+        .filter((name) => /^banner-\d+\.(?:jpe?g|png|webp|gif|avif)$/i.test(name))
+        .sort((a, b) => b.localeCompare(a));
+      for (const name of [...versionedNames, ...fixedNames]) {
+        const file = await gh.readFile(candidate + '/' + name, snapshot);
+        if (file) return new Response(new Uint8Array(file.bytes), {
+          headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Writer-Banner': name },
+        });
+      }
     }
     return c.json({ error: 'Este post não possui banner.' }, 404);
   } catch (error) {
