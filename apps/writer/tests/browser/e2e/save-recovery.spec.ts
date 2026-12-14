@@ -248,6 +248,9 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
   const post = page.locator('[data-kind="post"][data-id="e2e-post"]');
   await expect(post).toBeVisible();
+  await page.locator('[data-menu="post"][data-id="e2e-post"]').click();
+  await page.getByRole('button', { name: 'Salvar texto offline' }).click();
+  await expect(page.locator('#status-line')).toContainText('Texto do post salvo neste dispositivo.');
   await post.click();
   await expect(page.locator('.block-editor-canvas')).toContainText('Texto original.');
   await page.locator('#back-library').click();
@@ -275,6 +278,21 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   expect(pwa.manifestDisplay).toBe('standalone');
   expect(pwa.cacheExists).toBe(true);
   expect(pwa.cachedShell.every(Boolean)).toBe(true);
+  const offlineSelection = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const record = await new Promise<{key:string;resourceUrls:string[]}|undefined>((resolve, reject) => {
+      const request = db.transaction('catalog', 'readonly').objectStore('catalog').get('selection:post:e2e-post');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return record;
+  });
+  expect(offlineSelection?.resourceUrls).toContain('/api/post/e2e-post');
 
   await page.context().setOffline(true);
   await page.reload();

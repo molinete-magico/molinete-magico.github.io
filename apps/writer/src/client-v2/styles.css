@@ -383,3 +383,8 @@ textarea:focus-visible {
 .offline-conflict-compare label{color:var(--text-muted);font-size:.68rem}
 .offline-conflict-compare pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.6rem;border:1px solid var(--border-rest);background:var(--bg);color:var(--text-primary);font:.75rem/1.5 var(--font-mono)}
 .offline-conflict-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+
+.offline-storage-panel{display:grid;gap:.35rem;margin:1rem 0;padding:.85rem;border:1px solid var(--border-rest);background:var(--bg-soft)}
+.offline-storage-panel h3{margin:0;color:var(--accent);font-size:.9rem}
+.offline-storage-panel p{margin:.15rem 0;color:var(--text-muted);font-size:.75rem}
+.offline-storage-panel .field-hint{font-size:.68rem}

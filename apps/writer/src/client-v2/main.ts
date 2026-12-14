@@ -4,7 +4,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Post, PostListItem, PostMeta, Project, ProjectListItem, ProjectDocument, ProjectDocumentKind, ProjectMeta, ProjectDocumentMeta, GitStatus } from '../shared/types';
 import { createDocumentEncryption, decryptDocumentBody, encryptDocumentBody, unlockDocument } from './document-crypto';
-import { clearRecoveryRecord, listRecords, readRecovery, readRecord, removeRecord, writeOfflineMutationAndDocument, writeRecord, writeRecovery } from './offline-store';
+import { clearRecoveryRecord, getStorageEstimate, listRecords, readRecovery, readRecord, removeRecord, requestPersistentStorage, writeOfflineMutationAndDocument, writeRecord, writeRecovery } from './offline-store';
 
 type OpenItem = 'post' | 'project' | ProjectDocumentKind;
 type Palette = 'site' | 'paper' | 'mono' | 'graphite';
@@ -1481,9 +1481,144 @@ async function deleteCurrentPost() {
   try { await api('POST', '/api/post/delete', { id: state.currentPost.id }); state.currentPost = null; state.kind = null; await loadCatalog(); showLibrary(); }
   catch (err) { status(formatError(err), 'error'); }
 }
+interface OfflineLibrarySelection {
+  key: string;
+  type: 'post' | 'project';
+  id: string;
+  title: string;
+  resourceUrls: string[];
+  documentCount: number;
+  cachedAt: number;
+}
+
+async function savePostTextOffline(id: string): Promise<void> {
+  const url = '/api/post/' + encodeURIComponent(id);
+  const post = await api<Post>('GET', url);
+  const resourceUrls = [url];
+  await writeRecord('catalog', {
+    key: 'selection:post:' + id,
+    type: 'post',
+    id,
+    title: post.file.title,
+    resourceUrls,
+    documentCount: 1,
+    cachedAt: Date.now(),
+  } satisfies OfflineLibrarySelection);
+  status('Texto do post salvo neste dispositivo. Imagens e anexos ainda não foram baixados.', 'ok');
+}
+
+async function saveProjectTextsOffline(id: string): Promise<void> {
+  const projectUrl = '/api/project/' + encodeURIComponent(id);
+  const project = await api<Project>('GET', projectUrl);
+  const resourceUrls = [projectUrl];
+  const docs = project.documents ?? [];
+
+  for (const item of docs) {
+    const query = new URLSearchParams({ project: id, kind: item.kind, id: item.id });
+    const url = '/api/project-document?' + query.toString();
+    await api<ProjectDocument>('GET', url);
+    resourceUrls.push(url);
+  }
+
+  await writeRecord('catalog', {
+    key: 'selection:project:' + id,
+    type: 'project',
+    id,
+    title: project.file.title,
+    resourceUrls,
+    documentCount: docs.length + 1,
+    cachedAt: Date.now(),
+  } satisfies OfflineLibrarySelection);
+  status(
+    'Textos do projeto e ' + docs.length + ' documento(s) salvos neste dispositivo. Imagens, banners e anexos ainda não foram baixados.',
+    'ok',
+  );
+}
+
+async function removeOfflineLibrarySelection(type: 'post' | 'project', id: string): Promise<void> {
+  const selectionKey = 'selection:' + type + ':' + id;
+  const selection = await readRecord<OfflineLibrarySelection>('catalog', selectionKey);
+  if (!selection) {
+    status('Este conteúdo não tem seleção offline registrada.', 'warn');
+    return;
+  }
+  const pending = await listRecords<OfflineSaveOperation>('operations');
+  const blocked = pending.some((operation) => selection.resourceUrls.includes(operation.targetUrl));
+  if (blocked) {
+    status('Há alterações locais pendentes neste conteúdo. Sincronize ou resolva os conflitos antes de remover a cópia offline.', 'error');
+    return;
+  }
+  if (!window.confirm('Remover os textos armazenados deste conteúdo? O conteúdo remoto no GitHub não será alterado.')) return;
+
+  for (const url of selection.resourceUrls) {
+    const store = apiCacheStore(url);
+    if (store) await removeRecord(store, 'api:' + url);
+  }
+  await removeRecord('catalog', selectionKey);
+  status('Cópia de texto offline removida. O conteúdo remoto foi preservado.', 'ok');
+}
+
+function formatStorageBytes(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 'indisponível';
+  if (value < 1024) return value + ' B';
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+  if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' MB';
+  return (value / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+}
+
+async function refreshOfflineStorageInfo(): Promise<void> {
+  const usage = $('#offline-storage-usage');
+  const persistence = $('#offline-storage-persistence');
+  const selections = $('#offline-storage-selections');
+  if (!usage || !persistence || !selections) return;
+
+  try {
+    const estimate = await getStorageEstimate();
+    usage.textContent = estimate
+      ? formatStorageBytes(estimate.usage) + ' usados de ' + formatStorageBytes(estimate.quota)
+      : 'Estimativa de armazenamento não suportada neste navegador.';
+  } catch {
+    usage.textContent = 'Não foi possível consultar o espaço utilizado.';
+  }
+
+  try {
+    const stored = await navigator.storage?.persisted?.();
+    persistence.textContent = stored === true
+      ? 'Armazenamento persistente concedido.'
+      : stored === false
+        ? 'Armazenamento persistente ainda não concedido.'
+        : 'Status de persistência não disponível.';
+  } catch {
+    persistence.textContent = 'Não foi possível consultar a persistência.';
+  }
+
+  try {
+    const records = await listRecords<OfflineLibrarySelection>('catalog');
+    const selected = records.filter((record) => record.key.startsWith('selection:'));
+    selections.textContent = selected.length
+      ? selected.map((item) => item.title + ' (' + item.documentCount + ' texto(s))').join(' · ')
+      : 'Nenhum conteúdo selecionado para uso offline.';
+  } catch {
+    selections.textContent = 'Não foi possível listar a biblioteca offline.';
+  }
+}
+
+async function requestOfflineStoragePersistence(): Promise<void> {
+  const result = await requestPersistentStorage();
+  const target = $('#offline-storage-persistence');
+  if (target) {
+    target.textContent = result
+      ? 'Armazenamento persistente concedido pelo navegador.'
+      : 'O navegador não concedeu armazenamento persistente. Evite limpar os dados do site.';
+  }
+  await refreshOfflineStorageInfo();
+}
+
 function showPostMenu(id: string) {
   showActionMenu('Ações do post', [
     { label: 'Abrir no editor', run: async () => { if (confirmLeave()) await openPost(id); } },
+    { label: 'Salvar texto offline', run: async () => { await savePostTextOffline(id); } },
+    { label: 'Remover texto offline', run: async () => { await removeOfflineLibrarySelection('post', id); } },
     { label: 'Duplicar post', run: async () => { if (!confirmLeave()) return; const post = await api<Post>('POST', '/api/post/duplicate', { id }); await loadCatalog(); await openPost(post.id); } },
     { label: 'Excluir post', danger: true, run: async () => { if (!window.confirm('Excluir este post e enviar a alteração ao GitHub?')) return; await api('POST', '/api/post/delete', { id }); await loadCatalog(); showLibrary(); } },
   ]);
@@ -1491,6 +1626,8 @@ function showPostMenu(id: string) {
 function showProjectMenu(id: string) {
   showActionMenu('Ações do projeto', [
     { label: 'Abrir projeto', run: async () => { if (confirmLeave()) await openProject(id); } },
+    { label: 'Salvar textos do projeto offline', run: async () => { await saveProjectTextsOffline(id); } },
+    { label: 'Remover textos offline', run: async () => { await removeOfflineLibrarySelection('project', id); } },
     { label: 'Criar capítulo', run: async () => { if (!confirmLeave()) return; const title = await askText('Novo capítulo', 'Título do capítulo'); if (!title) return; const doc = await api<ProjectDocument>('POST', '/api/project-document', { projectId: id, kind: 'chapter', title }); await loadCatalog(); await openProjectDocument(id, doc.kind, doc.id); } },
     { label: 'Criar suplemento', run: async () => { if (!confirmLeave()) return; const title = await askText('Novo suplemento', 'Título do suplemento'); if (!title) return; const doc = await api<ProjectDocument>('POST', '/api/project-document', { projectId: id, kind: 'supplement', title }); await loadCatalog(); await openProjectDocument(id, doc.kind, doc.id); } },
   ]);
@@ -1520,7 +1657,7 @@ async function loadGitStatus(quiet = false) {
 }
 function showSettings() {
   const root = $('#dialog-root')!;
-  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>Estas ações operam no repositório local configurado para o Writer.</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="sync-offline">Sincronizar pendências offline</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><div id="offline-conflicts"></div><p id="settings-status" role="status"></p></section></div>';
+  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>Estas ações operam no repositório local configurado para o Writer.</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><section class="offline-storage-panel"><h3>Armazenamento offline</h3><p id="offline-storage-usage">Calculando uso...</p><p id="offline-storage-persistence">Consultando persistência...</p><p id="offline-storage-selections">Carregando conteúdos salvos...</p><button type="button" class="button" id="offline-storage-persist">Solicitar armazenamento persistente</button><p class="field-hint">O navegador pode remover dados do site quando o armazenamento não é persistente. Conteúdos salvos pelo Writer não substituem o backup oficial no GitHub.</p></section><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="sync-offline">Sincronizar pendências offline</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><div id="offline-conflicts"></div><p id="settings-status" role="status"></p></section></div>';
   $('#close-settings')!.addEventListener('click', () => root.replaceChildren());
   const paletteSelect = $('#settings-palette') as HTMLSelectElement | null;
   if (paletteSelect) {
@@ -1540,6 +1677,8 @@ function showSettings() {
     else status(message, 'error');
   });
   $('#sync-offline')!.addEventListener('click', () => void synchronizeOfflineChanges());
+  $('#offline-storage-persist')!.addEventListener('click', () => void requestOfflineStoragePersistence());
+  void refreshOfflineStorageInfo();
   void renderOfflineConflicts();
   $('#set-workspace')!.addEventListener('click', async () => {
     const path = ($('#workspace-path') as HTMLInputElement).value.trim();
