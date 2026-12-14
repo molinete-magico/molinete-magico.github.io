@@ -1618,7 +1618,10 @@ function fillMetadata() {
     bannerPreview.hidden = true;
     bannerPreview.onload = () => { state.bannerAvailable = true; bannerPreview.hidden = false; ($('#remove-post-banner') as HTMLButtonElement).hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); bannerPreview.style.objectFit = p.file.bannerFit ?? 'cover'; };
     bannerPreview.onerror = () => { if (!p.file.bannerPosition && !p.file.bannerFit) state.bannerAvailable = false; bannerPreview.hidden = true; ($('#remove-post-banner') as HTMLButtonElement).hidden = true; };
-    bannerPreview.src = '/api/post-banner?post=' + encodeURIComponent(p.id) + '&v=' + Date.now();
+    const pendingBanner = [...pendingAssetUrls.entries()].find(([assetPath]) =>
+      assetPath.startsWith('content/posts/' + p.id + '/banner-'),
+    )?.[1];
+    bannerPreview.src = pendingBanner ?? '/api/post-banner?post=' + encodeURIComponent(p.id) + '&v=' + Date.now();
   } else if (isProject && state.currentProject) {
     const p = state.currentProject;
     title.value = p.file.title; state.editor?.setMarkdown(p.body);
@@ -1637,7 +1640,10 @@ function fillMetadata() {
     bannerPreview.hidden = !p.file.cover;
     if (p.file.cover) {
       const bannerName = p.file.cover.split('/').pop() || 'banner.webp';
-      bannerPreview.src = '/api/project-image?project=' + encodeURIComponent(p.id) + '&name=' + encodeURIComponent(bannerName) + '&v=' + Date.now();
+      const pendingBanner = [...pendingAssetUrls.entries()].find(([assetPath]) =>
+        assetPath.startsWith('content/projects/' + p.id + '/banner-'),
+      )?.[1];
+      bannerPreview.src = pendingBanner ?? '/api/project-image?project=' + encodeURIComponent(p.id) + '&name=' + encodeURIComponent(bannerName) + '&v=' + Date.now();
       bannerPreview.onload = () => { bannerPreview.hidden = false; ($('#remove-project-banner') as HTMLButtonElement).hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); };
       bannerPreview.onerror = () => { bannerPreview.hidden = true; ($('#remove-project-banner') as HTMLButtonElement).hidden = true; };
     }
