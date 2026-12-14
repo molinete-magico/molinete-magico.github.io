@@ -1479,17 +1479,12 @@ function renderWorkspace() {
   renderHeadingOutline(); updateWritingStats();
 
   if (backendMode === 'cloud') {
-    // The cloud API currently supports editing and synchronizing cached text
-    // documents, not binary uploads, deletes, moves or protection changes.
-    $('#attach-file')?.remove();
-    $('#post-banner-file')?.closest('label')?.remove();
-    $('#project-cover-file')?.closest('label')?.remove();
+    // Binary assets are queued locally and published only by manual sync.
+    // Protection changes still require the local backend.
     $('#remove-post-banner')?.remove();
     $('#remove-project-banner')?.remove();
     $('#toggle-project-protection')?.remove();
     $('#toggle-document-protection')?.remove();
-    $('#block-host [data-action="upload-image"]')?.remove();
-    $('#block-host [data-image-file]')?.remove();
     const publishButton = $('#publish-document');
     if (publishButton) publishButton.textContent = 'Preparar sincronização';
   }
@@ -2210,7 +2205,7 @@ async function uploadInlineImage(file: File) {
     if (backendMode === 'cloud') {
       const name = safeUploadName(prepared.name);
       await queueCloudAsset(cloudAssetPath(prepared), prepared);
-      return { name, alt: name.replace(/\\.[^.]+$/, '').replace(/[-_]/g, ' ') };
+      return { name, alt: name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') };
     }
     const form = new FormData(); form.append('file', prepared);
     if (state.kind === 'post' && state.currentPost) {
