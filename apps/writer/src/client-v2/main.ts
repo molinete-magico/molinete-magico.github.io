@@ -4,6 +4,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Post, PostListItem, PostMeta, Project, ProjectListItem, ProjectDocument, ProjectDocumentKind, ProjectMeta, ProjectDocumentMeta, GitStatus } from '../shared/types';
 import { createDocumentEncryption, decryptDocumentBody, encryptDocumentBody, unlockDocument } from './document-crypto';
+import { clearRecoveryRecord, readRecovery, writeRecovery } from './offline-store';
 
 type OpenItem = 'post' | 'project' | ProjectDocumentKind;
 type Palette = 'site' | 'paper' | 'mono' | 'graphite';
@@ -16,6 +17,7 @@ function storageSet(key: string, value: string): void {
 }
 function storageRemove(key: string): void {
   try { localStorage.removeItem(key); } catch { /* persistent storage can be unavailable */ }
+  if (key === 'writer-v2-recovery') void clearRecoveryRecord().catch(() => { /* localStorage remains the fallback */ });
 }
 const app = $('#app')!;
 const state: {
@@ -230,7 +232,9 @@ function persistRecovery() {
     },
     timestamp: Date.now(),
   };
-  try { localStorage.setItem('writer-v2-recovery', JSON.stringify(snapshot)); } catch { /* storage can be unavailable */ }
+  const serialized = JSON.stringify(snapshot);
+  try { localStorage.setItem('writer-v2-recovery', serialized); } catch { /* IndexedDB is the primary durable copy */ }
+  void writeRecovery(snapshot).catch(() => { /* keep the synchronous localStorage fallback */ });
 }
 
 window.addEventListener('pagehide', () => {
@@ -248,7 +252,8 @@ window.addEventListener('beforeunload', (event) => {
 
 async function restoreRecoveryIfMatches() {
   if (state.currentDoc?.file.encryption) return;
-  const raw = storageGet('writer-v2-recovery');
+  const indexedRecovery = await readRecovery<Record<string, unknown>>().catch(() => null);
+  const raw = storageGet('writer-v2-recovery') ?? (indexedRecovery ? JSON.stringify(indexedRecovery) : null);
   if (!raw || !state.kind) return;
   try {
     const recovery = JSON.parse(raw) as {id?: string; kind?: string; projectId?: string; body?: string; title?: string; timestamp?: number; meta?: Record<string, unknown>};
@@ -273,7 +278,7 @@ async function restoreRecoveryIfMatches() {
 function clearRecovery() {
   if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
   const raw = storageGet('writer-v2-recovery');
-  if (!raw) return;
+  if (!raw) { void clearRecoveryRecord().catch(() => {}); return; }
   try {
     const recovery = JSON.parse(raw);
     const projectId = state.currentDoc?.projectId ?? state.currentProject?.id ?? '';

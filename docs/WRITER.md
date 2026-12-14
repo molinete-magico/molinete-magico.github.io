@@ -118,9 +118,7 @@ Imagens viajam junto com o post no Git.
 
 ### Autosave
 
-Enquanto você digita, o conteúdo é guardado no `localStorage` do navegador
-(debounce de 1.5s). Se a janela fechar sem salvar, o Writer oferece o conteúdo
-de volta ao reabrir.
+Enquanto você digita, o conteúdo de recuperação é guardado no `localStorage` e no IndexedDB do navegador. A cópia síncrona em `localStorage` preserva a recuperação imediata; o IndexedDB fornece armazenamento estruturado e persistente entre reinicializações. Se a janela fechar sem salvar, o Writer oferece o conteúdo de volta ao reabrir.
 
 ## Git
 
@@ -179,3 +177,16 @@ com `node`.
 - O Writer gerencia a coleção **posts** — que é tudo o que o site publica.
 - É uma ferramenta local, sem login: quem tem acesso físico ao disco pode ler
   o conteúdo (que é Git, com histórico).
+
+## PWA (base inicial)
+
+A interface V2 publica um manifest e registra um Service Worker. O shell
+(`/v2`, JavaScript, CSS e ícone) é armazenado em Cache Storage para permitir
+a abertura da interface após uma primeira visita online. Atualizações não usam
+`skipWaiting`, evitando substituir o shell de uma aba que ainda esteja aberta.
+
+**Limitação desta etapa:** o Service Worker ainda não baixa a biblioteca nem
+faz cache de documentos; os dados de recuperação são armazenados no IndexedDB,
+mas a edição offline completa, a seleção explícita de projetos/posts, a lixeira
+e a sincronização manual com GitHub ainda não estão implementadas. A instalação
+também depende de servir o Writer em HTTPS (ou localhost no próprio dispositivo).
