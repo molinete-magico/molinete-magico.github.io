@@ -91,7 +91,7 @@ let offlineSaveQueued = false;
 interface OfflineSaveOperation {
   [key: string]: unknown;
   id: string;
-  type: 'update';
+  type: 'create' | 'update';
   url: string;
   targetUrl: string;
   path: string;
@@ -155,11 +155,11 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
     id: existing?.id ?? (typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : 'offline-' + Date.now() + '-' + Math.random().toString(36).slice(2)),
-    type: 'update',
+    type: existing?.type === 'create' ? 'create' : 'update',
     url,
     targetUrl,
-    path: String(base.path ?? ''),
-    baseSha: typeof base._sha === 'string' ? base._sha : null,
+    path: existing?.path || String(base.path ?? ''),
+    baseSha: existing ? existing.baseSha : (typeof base._sha === 'string' ? base._sha : null),
     body,
     base,
     state: existing?.state === 'conflict' ? 'conflict' : 'pending',
@@ -176,6 +176,42 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
   offlineSaveQueued = true;
   status('Alterações guardadas neste dispositivo · pendentes de sincronização', 'warn');
   return next;
+}
+
+async function queueOfflineCreate<T extends { id: string }>(
+  url: string,
+  targetUrl: string,
+  path: string,
+  body: Record<string, unknown>,
+  value: T,
+): Promise<T> {
+  const operations = await listRecords<OfflineSaveOperation>('operations');
+  if (operations.some((operation) => operation.targetUrl === targetUrl && operation.type === 'create' && operation.state !== 'applied')) {
+    throw new Error('Este conteúdo já possui uma criação pendente neste dispositivo.');
+  }
+  const now = Date.now();
+  const operation: OfflineSaveOperation = {
+    id: typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : 'offline-create-' + now + '-' + Math.random().toString(36).slice(2),
+    type: 'create',
+    url,
+    targetUrl,
+    path,
+    baseSha: null,
+    body,
+    base: { body: '', file: {} },
+    state: 'pending',
+    createdAt: now,
+    updatedAt: now,
+  };
+  await writeOfflineMutationAndDocument(
+    operation,
+    { key: 'api:' + targetUrl, value, cachedAt: now, pending: true },
+  );
+  offlineSaveQueued = true;
+  status('Novo conteúdo guardado neste dispositivo · pendente de sincronização', 'warn');
+  return value;
 }
 
 function sameRemoteDocument(remote: Record<string, unknown>, base: Record<string, unknown>): boolean {
@@ -245,6 +281,8 @@ async function resolveOfflineConflict(
   }
 
   if (choice === 'local') {
+    // A create collision becomes an update only after explicit user choice.
+    operation.type = 'update';
     // The retry must compare/send against the exact remote version the user
     // just accepted as the new base, not the stale SHA from the first download.
     operation.base = remote;
@@ -275,7 +313,7 @@ async function synchronizeCloudOperations(
   for (const operation of operations) {
     if (operation.state === 'conflict') continue;
     if (operation.state === 'applied') continue;
-    if (!operation.path || !operation.baseSha) {
+    if (!operation.path || (operation.type === 'update' && !operation.baseSha)) {
       operation.state = 'failed';
       operation.error = 'A cópia local não contém a referência da versão remota. Baixe o documento novamente antes de sincronizar.';
       operation.updatedAt = Date.now();
@@ -290,11 +328,17 @@ async function synchronizeCloudOperations(
         cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
+      if (operation.type === 'create' && response.status === 404) {
+        ready.push(operation);
+        continue;
+      }
       if (!response.ok) throw new Error('Não foi possível consultar a versão remota (HTTP ' + response.status + ').');
       const remote = await response.json() as Record<string, unknown>;
-      if (!sameRemoteDocument(remote, operation.base)) {
+      if (operation.type === 'create' || !sameRemoteDocument(remote, operation.base)) {
         operation.state = 'conflict';
-        operation.error = 'O documento mudou remotamente desde a última cópia local.';
+        operation.error = operation.type === 'create'
+          ? 'Já existe um documento remoto com este identificador. O conteúdo local foi preservado.'
+          : 'O documento mudou remotamente desde a última cópia local.';
         operation.remoteSnapshot = remote;
         operation.updatedAt = Date.now();
         await writeRecord('operations', operation);
@@ -828,8 +872,66 @@ async function loadCatalog() {
     api<PostListItem[]>('GET', '/api/posts'),
     api<ProjectListItem[]>('GET', '/api/projects'),
   ]);
-  state.posts = posts;
-  state.projects = projects;
+  const mergedPosts = [...posts];
+  const mergedProjects = [...projects];
+  if (backendMode === 'cloud') {
+    const pendingCreates = (await listRecords<OfflineSaveOperation>('operations').catch(() => []))
+      .filter((operation) => operation.type === 'create' && operation.state !== 'applied')
+      .sort((a, b) => a.createdAt - b.createdAt);
+    for (const operation of pendingCreates) {
+      const cached = await readRecord<{ key: string; value: Record<string, unknown> }>(
+        'documents',
+        'api:' + operation.targetUrl,
+      );
+      const value = cached?.value;
+      if (!value) continue;
+      if (operation.targetUrl.startsWith('/api/post/')) {
+        const post = value as unknown as Post;
+        if (!mergedPosts.some((item) => item.id === post.id)) {
+          mergedPosts.push({
+            id: post.id, title: post.file.title, pubDate: post.file.pubDate,
+            draft: post.file.draft, tags: post.file.tags ?? [],
+          });
+        }
+      } else if (operation.targetUrl.startsWith('/api/project/') && !operation.targetUrl.includes('?')) {
+        const project = value as unknown as Project;
+        if (!mergedProjects.some((item) => item.id === project.id)) {
+          mergedProjects.push({
+            id: project.id, title: project.file.title, type: project.file.type,
+            description: project.file.description, published: project.file.published,
+            ...(project.file.cover ? { cover: project.file.cover } : {}),
+            documents: project.documents ?? [],
+          });
+        }
+      } else if (operation.targetUrl.startsWith('/api/project-document?')) {
+        const query = new URL(operation.targetUrl, window.location.origin).searchParams;
+        const projectId = query.get('project') ?? '';
+        const kind = query.get('kind') as ProjectDocumentKind;
+        const doc = value as unknown as ProjectDocument;
+        let project = mergedProjects.find((item) => item.id === projectId);
+        if (!project) {
+          const parent = await readRecord<{ key: string; value: Project }>('documents', 'api:/api/project/' + projectId);
+          if (parent?.value) {
+            project = {
+              id: parent.value.id, title: parent.value.file.title, type: parent.value.file.type,
+              description: parent.value.file.description, published: parent.value.file.published,
+              ...(parent.value.file.cover ? { cover: parent.value.file.cover } : {}),
+              documents: parent.value.documents ?? [],
+            };
+            mergedProjects.push(project);
+          }
+        }
+        if (project && !project.documents.some((item) => item.id === doc.id && item.kind === kind)) {
+          project.documents.push({
+            id: doc.id, kind, title: doc.file.title, published: doc.file.published,
+            order: doc.file.order, path: doc.path,
+          });
+        }
+      }
+    }
+  }
+  state.posts = mergedPosts;
+  state.projects = mergedProjects;
 }
 function renderLibrary() {
   document.documentElement.dataset.writerPalette = state.palette;
@@ -849,10 +951,6 @@ function renderLibrary() {
     renderLibraryResults();
   }));
   renderLibraryResults();
-  if (backendMode === 'cloud') {
-    $('#create-post')?.setAttribute('hidden', '');
-    $('#create-project')?.setAttribute('hidden', '');
-  }
 }
 function renderLibraryResults() {
   const q = ($('#library-search') as HTMLInputElement).value.trim().toLowerCase();
@@ -872,7 +970,6 @@ function renderLibraryResults() {
   if (!rows.length) {
     target.innerHTML = '<div class="empty-state"><span class="empty-glyph">∅</span><h3>Nada por aqui ainda</h3><p>Tente outro termo ou crie um novo conteúdo.</p><button class="button button-primary" id="empty-create">Criar post</button></div>';
     $('#empty-create')!.addEventListener('click', createNewPost);
-    if (backendMode === 'cloud') $('#empty-create')?.setAttribute('hidden', '');
     return;
   }
   target.innerHTML = rows.map((row) => '<article class="library-row"><span class="row-mark ' + (row.draft ? 'is-draft' : 'is-published') + '" aria-hidden="true"></span><button class="row-open" type="button" data-kind="' + row.type + '" data-id="' + esc(row.id) + '"><span class="row-title">' + esc(row.title) + '</span><span class="row-detail">' + esc(row.detail) + '</span></button><span class="row-date">' + esc(slugDate(row.date)) + '</span><button class="row-menu" type="button" data-menu="' + row.type + '" data-id="' + esc(row.id) + '" aria-label="Ações para ' + esc(row.title) + '">···</button></article>').join('');
@@ -1181,6 +1278,22 @@ async function openPost(id: string) {
 async function openProject(id: string) {
   if (state.projectKeyId !== id) { state.projectKey = null; state.projectKeyId = null; }
   state.currentProject = await api<Project>('GET', '/api/project/' + encodeURIComponent(id));
+  if (backendMode === 'cloud' && state.currentProject) {
+    const pending = (await listRecords<OfflineSaveOperation>('operations').catch(() => []))
+      .filter((operation) => operation.type === 'create' && operation.targetUrl.startsWith('/api/project-document?'));
+    for (const operation of pending) {
+      const query = new URL(operation.targetUrl, window.location.origin).searchParams;
+      if (query.get('project') !== id) continue;
+      const cached = await readRecord<{ key: string; value: ProjectDocument }>('documents', 'api:' + operation.targetUrl);
+      const doc = cached?.value;
+      if (doc && !state.currentProject.documents.some((item) => item.id === doc.id && item.kind === doc.kind)) {
+        state.currentProject.documents.push({
+          id: doc.id, kind: doc.kind, title: doc.file.title,
+          published: doc.file.published, order: doc.file.order, path: doc.path,
+        });
+      }
+    }
+  }
   state.currentPost = null; state.currentDoc = null; state.kind = 'project'; state.preview = false;
   renderWorkspace(); $('#crumb-parent')!.textContent = 'PROJETO'; $('#crumb-title')!.textContent = state.currentProject.file.title;
   state.editor?.setMarkdown(state.currentProject.body); await loadGitStatus(); await restoreRecoveryIfMatches();
@@ -1283,6 +1396,45 @@ async function handleDocumentAction(event: Event) {
   const title = await askText(kind === 'chapter' ? 'Novo capítulo' : 'Novo suplemento', 'Título', '', kind === 'chapter' ? 'Ex.: Capítulo 1' : 'Ex.: Material complementar');
   if (!title) return;
   try {
+    if (backendMode === 'cloud') {
+      const projectId = state.currentProject.id;
+      const projectTarget = '/api/project/' + encodeURIComponent(projectId);
+      const operations = await listRecords<OfflineSaveOperation>('operations');
+      const pendingParentCreate = operations.some((operation) => operation.targetUrl === projectTarget && operation.type === 'create' && operation.state !== 'applied');
+      const selection = await readRecord<OfflineLibrarySelection>('catalog', 'selection:project:' + projectId);
+      if (!selection && !pendingParentCreate) {
+        throw new Error('Para criar capítulos ou suplementos offline, baixe primeiro o projeto para a biblioteca offline.');
+      }
+      const siblingIds = state.currentProject.documents.filter((doc) => doc.kind === kind).map((doc) => doc.id);
+      const id = writerUniqueId(writerSlug(title), siblingIds);
+      const path = 'content/projects/' + projectId + '/' + (kind === 'chapter' ? 'chapters' : 'supplements') + '/' + id + '.md';
+      const query = new URLSearchParams({ project: projectId, kind, id });
+      const targetUrl = '/api/project-document?' + query.toString();
+      const nextOrder = Math.max(0, ...state.currentProject.documents.filter((doc) => doc.kind === kind).map((doc) => doc.order)) + 1;
+      const doc: ProjectDocument = {
+        projectId, id, kind, path, body: '',
+        file: { title: title.trim(), published: true, order: nextOrder },
+      };
+      await queueOfflineCreate('/api/project-document/save', targetUrl, path, {
+        projectId, kind, id, file: doc.file, body: '',
+      }, doc);
+      state.currentProject.documents.push({
+        id, kind, title: doc.file.title, published: doc.file.published, order: doc.file.order, path,
+      });
+      await writeRecord('documents', {
+        key: 'api:' + projectTarget, value: state.currentProject,
+        cachedAt: Date.now(), pending: true,
+      });
+      await loadCatalog();
+      await openProjectDocument(projectId, kind, id);
+      if (state.currentProject && !state.currentProject.documents.some((item) => item.id === id && item.kind === kind)) {
+        state.currentProject.documents.push({
+          id, kind, title: doc.file.title, published: doc.file.published, order: doc.file.order, path,
+        });
+        renderDocumentTree();
+      }
+      return;
+    }
     const doc = await api<ProjectDocument>('POST', '/api/project-document', { projectId: state.currentProject.id, kind, title });
     await loadCatalog();
     await openProjectDocument(state.currentProject.id, doc.kind, doc.id);
@@ -1532,22 +1684,68 @@ async function publishCurrent() {
     status(state.kind ? 'Salvo localmente, mas a publicação falhou: ' + message : message, 'error');
   }
 }
+function writerDateStamp(): string {
+  const now = new Date();
+  return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+}
+function writerSlug(value: string): string {
+  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'sem-titulo';
+}
+function writerUniqueId(base: string, ids: string[]): string {
+  let candidate = base;
+  let suffix = 2;
+  while (ids.includes(candidate)) candidate = base + '-' + suffix++;
+  return candidate;
+}
 async function createNewPost() {
-  if (backendMode === 'cloud') { status('A criação de posts ainda não está habilitada no modo cloud.', 'warn'); return; }
   const title = await askText('Criar post', 'Título do post', '', 'Ex.: Uma ideia que quero desenvolver');
   if (!title) return;
   try {
+    if (backendMode === 'cloud') {
+      const date = writerDateStamp();
+      const id = writerUniqueId(date + '-' + writerSlug(title), state.posts.map((post) => post.id));
+      const post: Post = {
+        id, path: 'content/posts/' + id + '/index.md', body: '',
+        file: { title, description: '', pubDate: date, tags: [], draft: true },
+      };
+      const targetUrl = '/api/post/' + encodeURIComponent(id);
+      await queueOfflineCreate('/api/post/save', targetUrl, post.path, {
+        id, file: post.file, body: '', changeDate: true,
+      }, post);
+      state.posts.push({ id, title, pubDate: date, draft: true, tags: [] });
+      renderLibraryResults();
+      await openPost(id);
+      return;
+    }
     const created = await api<Post>('POST', '/api/post', { title });
     await loadCatalog(); await openPost(created.id);
   } catch (err) { status(formatError(err), 'error'); }
 }
 async function createNewProject() {
-  if (backendMode === 'cloud') { status('A criação de projetos ainda não está habilitada no modo cloud.', 'warn'); return; }
   const title = await askText('Criar projeto', 'Nome do projeto', '', 'Ex.: Cinzas do Vale');
   if (!title) return;
   const type = await askChoice<'rpg' | 'story'>('Tipo do projeto', 'Como você classifica este projeto?', [{value:'story',label:'História'}, {value:'rpg',label:'Sistema de RPG'}]);
   if (!type) return;
   try {
+    if (backendMode === 'cloud') {
+      const id = writerUniqueId(writerSlug(title), state.projects.map((project) => project.id));
+      const project: Project = {
+        id, path: 'content/projects/' + id + '/project.md', body: '',
+        file: { title: title.trim(), type, description: '', published: false, showHomepage: true, order: 0 },
+        documents: [],
+      };
+      const targetUrl = '/api/project/' + encodeURIComponent(id);
+      await queueOfflineCreate('/api/project/save', targetUrl, project.path, {
+        id, file: project.file, body: '',
+      }, project);
+      state.projects.push({
+        id, title: project.file.title, type, description: '', published: false, documents: [],
+      });
+      renderLibraryResults();
+      await openProject(id);
+      return;
+    }
     const project = await api<Project>('POST', '/api/project', { title, type });
     await loadCatalog(); await openProject(project.id);
   } catch (err) { status(formatError(err), 'error'); }

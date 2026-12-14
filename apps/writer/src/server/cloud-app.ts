@@ -771,23 +771,47 @@ app.post('/api/sync', async (c) => {
     let totalBytes = 0;
 
     for (const operation of payload.operations) {
-      if (operation.type !== 'update') return c.json({ error: 'Esta versão cloud sincroniza atualizações de documentos existentes; criação e exclusão ainda não estão habilitadas.' }, 422);
+      if (operation.type !== 'update' && operation.type !== 'create') {
+        return c.json({ error: 'Tipo de operação cloud não suportado. Apenas criação e atualização de documentos estão habilitadas.' }, 422);
+      }
       const path = validateRepositoryPath(String(operation.path ?? ''));
       const baseSha = typeof operation.baseSha === 'string' ? operation.baseSha : null;
       const existing = await gh.readFile(path, snapshot);
-      if (!existing || !baseSha) return c.json({ error: 'O documento base não foi encontrado no repositório remoto.' }, 409);
-      if (existing.sha !== baseSha) return c.json({ error: 'O documento mudou remotamente. Atualize e resolva o conflito antes de sincronizar.' }, 409);
-
       const body = operation.body && typeof operation.body === 'object'
         ? operation.body as Record<string, unknown>
         : {};
-      const content = operationMarkdown(body, existing.text);
+      if (operation.type === 'create') {
+        const route = String(operation.url ?? '');
+        const id = String(body.id ?? '');
+        const projectId = String(body.projectId ?? '');
+        const kind = String(body.kind ?? '');
+        const expectedPath = route === '/api/post/save'
+          ? 'content/posts/' + id + '/index.md'
+          : route === '/api/project/save'
+            ? 'content/projects/' + id + '/project.md'
+            : route === '/api/project-document/save' && ['chapter', 'supplement'].includes(kind)
+              ? 'content/projects/' + projectId + '/' + (kind === 'chapter' ? 'chapters' : 'supplements') + '/' + id + '.md'
+              : '';
+        const validId = /^[a-z0-9][a-z0-9-]{0,100}$/.test(id);
+        const validProjectId = /^[a-z0-9][a-z0-9-]{0,100}$/.test(projectId);
+        if (!expectedPath || expectedPath !== path || !validId ||
+            (route === '/api/project-document/save' && !validProjectId)) {
+          return c.json({ error: 'O caminho não corresponde à identidade do documento que está sendo criado.' }, 400);
+        }
+        if (existing || baseSha !== null) {
+          return c.json({ error: 'Já existe um arquivo neste caminho. Atualize a biblioteca e resolva o conflito antes de sincronizar.' }, 409);
+        }
+      } else {
+        if (!existing || !baseSha) return c.json({ error: 'O documento base não foi encontrado no repositório remoto.' }, 409);
+        if (existing.sha !== baseSha) return c.json({ error: 'O documento mudou remotamente. Atualize e resolva o conflito antes de sincronizar.' }, 409);
+      }
+      const content = operationMarkdown(body, existing?.text ?? '');
       totalBytes += Buffer.byteLength(content, 'utf8');
       if (totalBytes > 3 * 1024 * 1024) return c.json({ error: 'O lote excede 3 MB. Divida a sincronização em lotes menores.' }, 413);
       writes.push({
         id: String(operation.id ?? ''),
         path,
-        baseSha,
+        baseSha: operation.type === 'create' ? null : baseSha,
         action: 'put' as const,
         content,
         encoding: 'utf-8' as const,
