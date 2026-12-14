@@ -1,10 +1,9 @@
 {
-  "framework": "hono",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci",
   "buildCommand": "npm run build:writer:vercel",
-  "outputDirectory": "apps/writer/public",
   "functions": {
-    "api/[...path].ts": {
+    "index.ts": {
       "maxDuration": 60
     }
   },

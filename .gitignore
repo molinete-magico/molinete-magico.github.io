@@ -10,6 +10,9 @@ apps/blog/.astro/
 
 # Writer
 apps/writer/dist/
+
+# Output estático temporário do Writer na Vercel
+/public/
 apps/writer/.esbuild-cache/
 
 # Sistema
