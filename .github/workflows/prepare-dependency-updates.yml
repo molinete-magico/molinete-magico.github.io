@@ -12,7 +12,7 @@ on:
       - apps/blog/package.json
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   resolve:
@@ -34,13 +34,24 @@ jobs:
           npm install --package-lock-only --ignore-scripts
       - name: Verify clean dependency installation
         run: npm ci
-      - name: Reinstall resolved lockfile
-        id: reinstall
-        continue-on-error: true
-        run: npm ci
       - name: Capture audit report
         if: always()
         run: npm audit --json > audit-report.json || true
+      - name: Enforce zero dependency advisories
+        id: audit-gate
+        run: npm audit --audit-level=moderate
+      - name: Commit audited lockfile to the feature branch
+        if: success() && steps.audit-gate.outcome == 'success'
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "The lockfile is already current."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore(deps): commit clean audited lockfile"
+            git push origin HEAD:feat/writer-pwa-offline
+          fi
       - name: Upload dependency resolution
         if: always()
         uses: actions/upload-artifact@v4
