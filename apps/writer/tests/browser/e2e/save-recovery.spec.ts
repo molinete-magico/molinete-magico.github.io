@@ -870,7 +870,7 @@ test('cloud attachment stays local until manual sync and is sent as a binary ass
   });
   expect(queued).toHaveLength(1);
   expect(queued[0].type).toBe('asset');
-  expect(queued[0].path).toMatch(/^apps\\/blog\\/public\\/downloads\\/\\d+-manual\\.html$/);
+  expect(queued[0].path).toMatch(/^apps\/blog\/public\/downloads\/\d+-manual\.html$/);
   expect(queued[0].body.mime).toBe('text/html');
   expect(queued[0].body.content).toBe(fileBytes.toString('base64'));
 
