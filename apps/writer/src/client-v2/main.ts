@@ -1527,11 +1527,12 @@ function localMarkdownImageNames(markdown: string): { names: string[]; external:
   for (const match of matches) {
     const raw = match[1]?.trim();
     if (!raw || raw.startsWith('#') || raw.startsWith('data:') || raw.startsWith('blob:')) continue;
-    if (/^(?:https?:)?\/\//i.test(raw) || raw.startsWith('/')) {
+    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('//') || raw.startsWith('/')) {
       external += 1;
       continue;
     }
-    const name = raw.split(/[?#]/, 1)[0].replace(/^\.\//, '');
+    const withoutQuery = raw.split(/[?#]/, 1)[0];
+    const name = withoutQuery.startsWith('./') ? withoutQuery.slice(2) : withoutQuery;
     if (!name || name.includes('/') || name.includes('..')) {
       external += 1;
       continue;
