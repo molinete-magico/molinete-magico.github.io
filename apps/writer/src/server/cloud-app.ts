@@ -49,9 +49,17 @@ function sessionSecret(): string {
   return value;
 }
 
-function appOrigin(requestUrl: string): string {
-  const configured = process.env.WRITER_APP_ORIGIN?.trim();
-  return new URL(configured || requestUrl).origin;
+function appOrigin(): string {
+  const configured = new URL(env('WRITER_APP_ORIGIN'));
+  const isLocalHttp = configured.protocol === 'http:' &&
+    (configured.hostname === 'localhost' || configured.hostname === '127.0.0.1');
+  if (configured.protocol !== 'https:' && !isLocalHttp) {
+    throw new Error('WRITER_APP_ORIGIN precisa usar HTTPS em produção.');
+  }
+  if (configured.username || configured.password || configured.pathname !== '/' || configured.search || configured.hash) {
+    throw new Error('WRITER_APP_ORIGIN deve conter somente a origem, sem caminho ou credenciais.');
+  }
+  return configured.origin;
 }
 
 function signedValue(value: string): string {
@@ -419,11 +427,14 @@ app.use('/api/*', async (c, next) => {
   ].includes(path);
 
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method)) {
-    const expected = appOrigin(c.req.url);
+    const expected = appOrigin();
     const origin = c.req.header('origin');
-    if (!origin || new URL(origin).origin !== expected) {
-      return c.json({ error: 'Origem não autorizada.' }, 403);
+    let validOrigin = false;
+    if (origin) {
+      try { validOrigin = new URL(origin).origin === expected; }
+      catch { validOrigin = false; }
     }
+    if (!validOrigin) return c.json({ error: 'Origem não autorizada.' }, 403);
   }
 
   if (!publicPath && !readSession(c.req.raw)) {
@@ -453,7 +464,7 @@ app.get('/api/auth/session', (c) => {
 
 app.get('/api/auth/github', (c) => {
   const state = randomBytes(32).toString('hex');
-  const origin = appOrigin(c.req.url);
+  const origin = appOrigin();
   const callback = process.env.GITHUB_OAUTH_CALLBACK_URL?.trim() ||
     new URL('/api/auth/github/callback', origin).toString();
   const url = new URL('https://github.com/login/oauth/authorize');
@@ -487,7 +498,7 @@ app.get('/api/auth/github/callback', async (c) => {
   const clientId = env('GITHUB_APP_CLIENT_ID');
   const clientSecret = env('GITHUB_APP_CLIENT_SECRET');
   const callback = process.env.GITHUB_OAUTH_CALLBACK_URL?.trim() ||
-    new URL('/api/auth/github/callback', appOrigin(c.req.url)).toString();
+    new URL('/api/auth/github/callback', appOrigin()).toString();
   const tokenResponse = await fetch('https://github.com/login/oauth/access_token', {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -531,7 +542,7 @@ app.get('/api/auth/github/callback', async (c) => {
     sameSite: 'Lax',
     maxAge: SESSION_TTL_SECONDS,
   });
-  return c.redirect(new URL('/v2/', appOrigin(c.req.url)).toString(), 302);
+  return c.redirect(new URL('/v2/', appOrigin()).toString(), 302);
 });
 
 app.post('/api/auth/logout', (c) => {
@@ -743,9 +754,16 @@ app.post('/api/git/check', async (c) => {
 
 app.post('/api/sync', async (c) => {
   try {
+    const contentLength = Number(c.req.header('content-length') ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > 4 * 1024 * 1024) {
+      return c.json({ error: 'O lote de sincronização excede o limite de 4 MB.' }, 413);
+    }
     const payload = await c.req.json() as { operations?: Array<Record<string, unknown>>; message?: string };
     if (!Array.isArray(payload.operations) || payload.operations.length === 0) {
       return c.json({ error: 'Não há operações pendentes para sincronizar.' }, 400);
+    }
+    if (payload.operations.length > 100) {
+      return c.json({ error: 'Sincronize no máximo 100 arquivos por lote.' }, 413);
     }
     const gh = provider();
     const snapshot = await gh.getSnapshot();

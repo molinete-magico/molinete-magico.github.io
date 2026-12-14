@@ -20,3 +20,64 @@ test('GitHub provider rejects traversal and paths outside the Writer allowlist',
     assert.throws(() => validateRepositoryPath(path));
   }
 });
+
+
+test('GitHub provider translates a concurrent branch advance into a sync conflict', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { GitHubAppProvider, GitHubApiError } = await import('./github-app-provider.ts');
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  const calls: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = String(input);
+    calls.push((init?.method ?? 'GET') + ' ' + url);
+    const method = init?.method ?? 'GET';
+
+    if (url.endsWith('/app/installations/42/access_tokens')) {
+      return Response.json({ token: 'installation-token', expires_at: new Date(Date.now() + 60 * 60_000).toISOString() });
+    }
+    if (url.endsWith('/git/ref/heads/main')) {
+      return Response.json({ object: { sha: 'base-commit' } });
+    }
+    if (url.endsWith('/git/commits/base-commit')) {
+      return Response.json({ tree: { sha: 'base-tree' } });
+    }
+    if (url.endsWith('/git/trees/base-tree?recursive=1')) {
+      return Response.json({ tree: [{ path: 'content/posts/post.md', type: 'blob', sha: 'base-blob' }] });
+    }
+    if (url.endsWith('/git/blobs/base-blob')) {
+      return Response.json({ encoding: 'base64', content: Buffer.from('---\ntitle: Test\n---\n\nOld').toString('base64') });
+    }
+    if (method === 'POST' && url.endsWith('/git/blobs')) return Response.json({ sha: 'new-blob' });
+    if (method === 'POST' && url.endsWith('/git/trees')) return Response.json({ sha: 'new-tree' });
+    if (method === 'POST' && url.endsWith('/git/commits')) return Response.json({ sha: 'new-commit' });
+    if (method === 'PATCH' && url.endsWith('/git/refs/heads/main')) {
+      return Response.json({ message: 'Update is not a fast forward' }, { status: 422 });
+    }
+    return Response.json({ message: 'Unexpected request: ' + method + ' ' + url }, { status: 500 });
+  };
+
+  const gh = new GitHubAppProvider({
+    owner: 'molinete-magico',
+    repo: 'garden',
+    branch: 'main',
+    appId: '123',
+    installationId: '42',
+    privateKey,
+  }, fetcher);
+
+  await assert.rejects(
+    gh.writeOperations([{
+      id: 'op-1',
+      path: 'content/posts/post.md',
+      baseSha: 'base-blob',
+      action: 'put',
+      content: '---\ntitle: Test\n---\n\nNew',
+    }], 'test sync'),
+    (error: unknown) => error instanceof GitHubApiError && error.status === 409,
+  );
+  assert.ok(calls.some((call) => call.startsWith('PATCH ')));
+});

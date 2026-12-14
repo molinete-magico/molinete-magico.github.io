@@ -321,13 +321,25 @@ export class GitHubAppProvider {
 
     // force=false is intentional: if the branch advances after our snapshot,
     // GitHub rejects this non-fast-forward update instead of overwriting it.
-    await this.request(
-      this.repoPath('/git/refs/heads/' + encodeURIComponent(this.config.branch)),
-      {
-        method: 'PATCH',
-        body: JSON.stringify({ sha: commit.sha, force: false }),
-      },
-    );
+    try {
+      await this.request(
+        this.repoPath('/git/refs/heads/' + encodeURIComponent(this.config.branch)),
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ sha: commit.sha, force: false }),
+        },
+      );
+    } catch (error) {
+      // GitHub reports a non-fast-forward ref update as HTTP 422. Surface it
+      // as a sync conflict so the client keeps the local document and retries.
+      if (error instanceof GitHubApiError && error.status === 422) {
+        throw new GitHubApiError(
+          'A branch do GitHub avançou durante a sincronização. As alterações locais foram preservadas; verifique novamente a versão remota.',
+          409,
+        );
+      }
+      throw error;
+    }
 
     return {
       commitSha: commit.sha,
