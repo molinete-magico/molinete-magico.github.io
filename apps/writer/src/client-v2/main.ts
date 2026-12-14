@@ -2373,7 +2373,6 @@ async function uploadProjectCover(event: Event) {
     if (backendMode === 'cloud') {
       const projectId = state.currentProject.id;
       const stored = new File([prepared], name, { type: prepared.type });
-      await queueCloudAsset('content/projects/' + projectId + '/' + name, stored);
       await queueCloudAsset('apps/blog/public/projects/' + projectId + '/' + name, stored);
       cover = '/projects/' + projectId + '/' + name;
       ($('#project-banner-preview') as HTMLImageElement).src = URL.createObjectURL(prepared);
