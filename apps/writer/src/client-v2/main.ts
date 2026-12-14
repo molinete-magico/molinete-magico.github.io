@@ -2068,7 +2068,7 @@ async function refreshCloudOfflineSelections(): Promise<void> {
 
   await refreshOfflineStorageInfo();
   await loadCatalog();
-  renderLibraryResults();
+  if ($('#library-results')) renderLibraryResults();
   report(
     'Atualização concluída: ' + refreshed + ' recurso(s) recebido(s)' +
     (skipped ? ', ' + skipped + ' mantido(s) por alterações locais pendentes' : '') +
