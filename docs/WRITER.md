@@ -281,9 +281,16 @@ conectado a este repositório nem variáveis de ambiente cloud configuradas.
 A primeira publicação requer criar/linkar o projeto Vercel, configurar as
 variáveis e instalar a GitHub App. Nenhum deploy foi declarado ou realizado.
 
+No modo cloud, o botão **Preparar sincronização** salva localmente as alterações
+e, no caso de posts, troca o estado de rascunho para publicado na fila. Ele não
+envia o commit sozinho. A publicação ao site acontece depois que o usuário
+aciona **Sincronizar pendências offline**; o commit em `main` então dispara o
+workflow existente do GitHub Actions.
+
 **Limitações atuais do modo cloud:** a sincronização aceita atualizações de
 documentos existentes que foram baixados e armazenados localmente. Criação de
 posts/projetos/capítulos, exclusões e lixeira sincronizada, renomeação/movimento,
-uploads de imagens/anexos e a publicação de novos conteúdos ainda precisam ser
-implementados no provider cloud. Os links de anexos e recursos externos não
-são incluídos no download offline seletivo.
+uploads de imagens/anexos e alterações de proteção do projeto/documento ainda
+não estão habilitados no cloud. Os controles correspondentes ficam ocultos.
+Imagens e anexos já baixados continuam disponíveis offline; novos uploads e
+recursos externos não são incluídos no download seletivo.

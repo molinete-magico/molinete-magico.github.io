@@ -308,8 +308,9 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
   await openTestPost(page);
   await placeCaretAtEnd(page);
   await page.keyboard.type(' alterado no modo cloud');
-  await page.locator('#save-document').click();
-  await expect(page.locator('#status-line')).toContainText('pendente de sincronização');
+  await expect(page.locator('#publish-document')).toHaveText('Preparar sincronização');
+  await page.locator('#publish-document').click();
+  await expect(page.locator('#status-line')).toContainText('pendentes de sincronização');
 
   const pendingBeforeSync = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -326,6 +327,7 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
     return records;
   });
   expect(pendingBeforeSync).toHaveLength(1);
+  expect((pendingBeforeSync[0] as { body?: { file?: { draft?: boolean } } }).body?.file?.draft).toBe(false);
 
   await page.locator('#settings-toggle').click();
   await page.locator('#sync-offline').click();

@@ -997,6 +997,24 @@ function renderWorkspace() {
   fillMetadata();
   renderDocumentTree();
   renderHeadingOutline(); updateWritingStats();
+
+  if (backendMode === 'cloud') {
+    // The cloud API currently supports editing and synchronizing cached text
+    // documents, not binary uploads, deletes, moves or protection changes.
+    $('#attach-file')?.remove();
+    $('#post-banner-file')?.closest('label')?.remove();
+    $('#project-cover-file')?.closest('label')?.remove();
+    $('#remove-post-banner')?.remove();
+    $('#remove-project-banner')?.remove();
+    $('#toggle-project-protection')?.remove();
+    $('#toggle-document-protection')?.remove();
+    $('#block-host [data-action="upload-image"]')?.remove();
+    $('#block-host [data-image-file]')?.remove();
+    $('#document-actions')?.replaceChildren();
+    const publishButton = $('#publish-document');
+    if (publishButton) publishButton.textContent = 'Preparar sincronização';
+  }
+
   status('Documento aberto');
 }
 function askSecret(title: string, label: string): Promise<string | null> {
@@ -1474,6 +1492,20 @@ async function saveCurrent(): Promise<boolean> {
   return true;
 }
 async function publishCurrent() {
+  if (backendMode === 'cloud') {
+    if (!state.kind) return;
+    if (state.kind === 'post') {
+      const draft = $('#meta-draft') as HTMLInputElement | null;
+      if (draft?.checked) {
+        draft.checked = false;
+        markDirty();
+      }
+    }
+    if (!(await saveCurrent())) return;
+    status('Alterações pendentes de sincronização. Use Configurações → Sincronizar pendências offline para enviar ao GitHub e iniciar a publicação.', 'warn');
+    return;
+  }
+
   if (!(await saveCurrent())) return;
   try {
     if (state.kind === 'post' && state.currentPost) {
@@ -1531,6 +1563,10 @@ async function prepareImageForUpload(file: File): Promise<File> {
   } finally { bitmap.close(); }
 }
 async function uploadInlineImage(file: File) {
+  if (backendMode === 'cloud') {
+    status('Upload de imagens ainda não está disponível no modo cloud. Imagens já baixadas continuam funcionando offline.', 'warn');
+    return null;
+  }
   try {
     const prepared = await prepareImageForUpload(file);
     const form = new FormData(); form.append('file', prepared);
@@ -1552,6 +1588,10 @@ async function uploadInlineImage(file: File) {
 }
 
 async function uploadAttachment(file: File) {
+  if (backendMode === 'cloud') {
+    status('Upload de anexos ainda não está disponível no modo cloud.', 'warn');
+    return;
+  }
   if (!state.kind) return;
   if (state.currentProject?.file.access || state.currentDoc?.file.encryption) {
     status('Arquivos anexados são públicos no site e não podem ser adicionados a projetos protegidos.', 'error');
