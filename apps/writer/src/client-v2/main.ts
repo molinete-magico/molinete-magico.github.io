@@ -139,7 +139,7 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
     throw new Error(knownStatus[response.status] || `Falha na solicitação (HTTP ${response.status}).`);
   }
   if (response.ok && method === 'GET' && isJson) {
-    try { await cacheApiResponse<T>(url, result); }
+    try { await cacheApiResponse(url, result); }
     catch { /* network data remains usable if local quota/storage is unavailable */ }
   }
   return result as T;
