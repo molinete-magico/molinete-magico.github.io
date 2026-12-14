@@ -87,7 +87,8 @@ export function validateRepositoryPath(input: string): string {
 
   const allowed = input.startsWith('content/posts/') ||
     input.startsWith('content/projects/') ||
-    input.startsWith('apps/blog/public/downloads/');
+    input.startsWith('apps/blog/public/downloads/') ||
+    /^apps\/blog\/public\/projects\/[a-z0-9][a-z0-9-]{0,100}\/[A-Za-z0-9._-]+$/i.test(input);
   if (!allowed) throw new Error('O Writer só pode alterar arquivos de conteúdo e downloads.');
   return input;
 }
