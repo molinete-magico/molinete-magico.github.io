@@ -4,7 +4,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Post, PostListItem, PostMeta, Project, ProjectListItem, ProjectDocument, ProjectDocumentKind, ProjectMeta, ProjectDocumentMeta, GitStatus } from '../shared/types';
 import { createDocumentEncryption, decryptDocumentBody, encryptDocumentBody, unlockDocument } from './document-crypto';
-import { clearRecoveryRecord, getStorageEstimate, listRecords, readRecovery, readRecord, removeRecord, requestPersistentStorage, writeOfflineMutationAndDocument, writeRecord, writeRecovery } from './offline-store';
+import { clearRecoveryRecord, getStorageEstimate, listRecords, readRecovery, readRecord, removeRecord, requestPersistentStorage, restoreOfflineTrashMutation, writeOfflineMutationAndDocument, writeOfflineTrashMutation, writeRecord, writeRecovery } from './offline-store';
 
 type OpenItem = 'post' | 'project' | ProjectDocumentKind;
 type Palette = 'site' | 'paper' | 'mono' | 'graphite';
@@ -91,7 +91,7 @@ let offlineSaveQueued = false;
 interface OfflineSaveOperation {
   [key: string]: unknown;
   id: string;
-  type: 'create' | 'update';
+  type: 'create' | 'update' | 'delete';
   url: string;
   targetUrl: string;
   path: string;
@@ -103,6 +103,31 @@ interface OfflineSaveOperation {
   updatedAt: number;
   error?: string;
   remoteSnapshot?: Record<string, unknown>;
+  trashId?: string;
+}
+
+interface OfflineTrashFile {
+  targetUrl: string;
+  restoreUrl: string;
+  path: string;
+  restoreBody: Record<string, unknown>;
+  snapshot: Record<string, unknown>;
+  base: Record<string, unknown>;
+  baseSha: string | null;
+  priorOperation: OfflineSaveOperation | null;
+}
+
+interface OfflineTrashItem {
+  id: string;
+  kind: 'post' | 'project' | 'document';
+  resourceKey: string;
+  title: string;
+  deletedAt: number;
+  state: 'pending' | 'synced';
+  operationIds: string[];
+  files: OfflineTrashFile[];
+  syncedAt?: number;
+  expiresAt?: number;
 }
 
 function offlineSaveTarget(url: string, payload: Record<string, unknown>): string | null {
@@ -145,6 +170,9 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
     operation.targetUrl === targetUrl &&
     ['pending', 'failed', 'conflict'].includes(operation.state),
   );
+  if (existing?.type === 'delete') {
+    throw new Error('Este documento está na lixeira. Restaure-o antes de editar novamente.');
+  }
   const base = existing?.base ?? cached.value;
   const next = {
     ...cached.value,
@@ -212,6 +240,287 @@ async function queueOfflineCreate<T extends { id: string }>(
   offlineSaveQueued = true;
   status('Novo conteúdo guardado neste dispositivo · pendente de sincronização', 'warn');
   return value;
+}
+
+
+function writerOperationId(prefix: string): string {
+  return typeof crypto.randomUUID === 'function'
+    ? prefix + '-' + crypto.randomUUID()
+    : prefix + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+}
+
+async function queueCloudTrash(
+  kind: OfflineTrashItem['kind'],
+  title: string,
+  resourceKey: string,
+  resources: Array<{
+    targetUrl: string;
+    restoreUrl: string;
+    value: Record<string, unknown>;
+    restoreBody: Record<string, unknown>;
+    deleteBody: Record<string, unknown>;
+  }>,
+): Promise<void> {
+  if (backendMode !== 'cloud') throw new Error('A lixeira sincronizada está disponível no modo cloud.');
+  if (!resources.length) throw new Error('Nenhum documento Markdown foi encontrado para excluir.');
+  const existingTrash = await listRecords<OfflineTrashItem>('trash');
+  if (existingTrash.some((item) => item.resourceKey === resourceKey)) {
+    throw new Error('Este conteúdo já está na lixeira.');
+  }
+  const allOperations = await listRecords<OfflineSaveOperation>('operations');
+  const now = Date.now();
+  const deleteOperations: OfflineSaveOperation[] = [];
+  const removeOperationIds: string[] = [];
+  const files: OfflineTrashFile[] = [];
+  const documents: Array<{ key: string; value: Record<string, unknown>; cachedAt: number; pending?: boolean }> = [];
+
+  for (const resource of resources) {
+    const current = resource.value;
+    const prior = allOperations
+      .filter((operation) => operation.targetUrl === resource.targetUrl && operation.state !== 'applied')
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+    if (prior?.state === 'conflict') {
+      throw new Error('Resolva o conflito deste documento antes de movê-lo para a lixeira.');
+    }
+    const snapshot: Record<string, unknown> = {
+      ...current,
+      ...(prior?.body ?? {}),
+      path: prior?.path || current.path,
+    };
+    const path = String(snapshot.path ?? '');
+    if (!path) throw new Error('Um dos documentos não possui caminho válido no repositório.');
+    const base = prior?.base ?? current;
+    const baseSha = prior ? prior.baseSha : (typeof current._sha === 'string' ? current._sha : null);
+    if (baseSha === null && prior?.type !== 'create') {
+      throw new Error('Não há uma versão remota verificável para este documento. Atualize a biblioteca e tente novamente.');
+    }
+    const restoreBody = {
+      ...resource.restoreBody,
+      ...(snapshot.file && typeof snapshot.file === 'object' ? { file: snapshot.file } : {}),
+      ...(typeof snapshot.body === 'string' ? { body: snapshot.body } : {}),
+    };
+    files.push({
+      targetUrl: resource.targetUrl,
+      restoreUrl: resource.restoreUrl,
+      path,
+      restoreBody,
+      snapshot,
+      base,
+      baseSha,
+      priorOperation: prior,
+    });
+    if (prior) removeOperationIds.push(prior.id);
+    documents.push({
+      key: 'api:' + resource.targetUrl,
+      value: snapshot,
+      cachedAt: now,
+      pending: Boolean(prior),
+    });
+
+    // A create that has never reached GitHub is simply removed from the queue;
+    // its content remains recoverable from this trash snapshot.
+    if (baseSha !== null) {
+      deleteOperations.push({
+        id: writerOperationId('trash-delete'),
+        type: 'delete',
+        url: resource.targetUrl,
+        targetUrl: resource.targetUrl,
+        path,
+        baseSha,
+        body: { ...snapshot, ...resource.deleteBody },
+        base,
+        state: 'pending',
+        createdAt: now,
+        updatedAt: now,
+        trashId: '',
+      });
+    }
+  }
+
+  const trashId = writerOperationId('trash');
+  for (const operation of deleteOperations) operation.trashId = trashId;
+  const hasRemoteDeletes = deleteOperations.length > 0;
+  const item: OfflineTrashItem = {
+    id: trashId,
+    kind,
+    resourceKey,
+    title,
+    deletedAt: now,
+    state: hasRemoteDeletes ? 'pending' : 'synced',
+    operationIds: deleteOperations.map((operation) => operation.id),
+    files,
+    ...(!hasRemoteDeletes ? { syncedAt: now, expiresAt: now + 30 * 24 * 60 * 60 * 1000 } : {}),
+  };
+
+  await writeOfflineTrashMutation(deleteOperations, item, documents, [...new Set(removeOperationIds)]);
+  offlineSaveQueued = hasRemoteDeletes || offlineSaveQueued;
+  status(
+    hasRemoteDeletes
+      ? 'Conteúdo movido para a lixeira · exclusão aguardando sincronização manual'
+      : 'Conteúdo movido para a lixeira neste dispositivo',
+    'warn',
+  );
+}
+
+async function queueCloudPostDelete(id: string): Promise<void> {
+  const targetUrl = '/api/post/' + encodeURIComponent(id);
+  const post = await api<Post>('GET', targetUrl) as Post & { _sha?: string };
+  await queueCloudTrash('post', post.file.title, 'post:' + id, [{
+    targetUrl,
+    restoreUrl: '/api/post/save',
+    value: post as unknown as Record<string, unknown>,
+    restoreBody: { id, file: post.file, body: post.body, changeDate: false },
+    deleteBody: { id },
+  }]);
+}
+
+async function queueCloudDocumentDelete(projectId: string, kind: ProjectDocumentKind, id: string): Promise<void> {
+  const targetUrl = '/api/project-document?' + new URLSearchParams({ project: projectId, kind, id }).toString();
+  const doc = await api<ProjectDocument>('GET', targetUrl) as ProjectDocument & { _sha?: string };
+  await queueCloudTrash('document', doc.file.title, 'document:' + projectId + ':' + kind + ':' + id, [{
+    targetUrl,
+    restoreUrl: '/api/project-document/save',
+    value: doc as unknown as Record<string, unknown>,
+    restoreBody: { projectId, kind, id, file: doc.file, body: doc.body },
+    deleteBody: { id, projectId, kind },
+  }]);
+}
+
+async function queueCloudProjectDelete(id: string): Promise<void> {
+  const targetUrl = '/api/project/' + encodeURIComponent(id);
+  const project = await api<Project>('GET', targetUrl) as Project & { _sha?: string };
+  const resources: Array<{
+    targetUrl: string;
+    restoreUrl: string;
+    value: Record<string, unknown>;
+    restoreBody: Record<string, unknown>;
+    deleteBody: Record<string, unknown>;
+  }> = [{
+    targetUrl,
+    restoreUrl: '/api/project/save',
+    value: project as unknown as Record<string, unknown>,
+    restoreBody: { id, file: project.file, body: project.body },
+    deleteBody: { id, projectId: id },
+  }];
+  for (const document of project.documents ?? []) {
+    const docUrl = '/api/project-document?' + new URLSearchParams({
+      project: id, kind: document.kind, id: document.id,
+    }).toString();
+    const doc = await api<ProjectDocument>('GET', docUrl) as ProjectDocument & { _sha?: string };
+    resources.push({
+      targetUrl: docUrl,
+      restoreUrl: '/api/project-document/save',
+      value: doc as unknown as Record<string, unknown>,
+      restoreBody: {
+        projectId: id, kind: document.kind, id: document.id,
+        file: doc.file, body: doc.body,
+      },
+      deleteBody: { id: document.id, projectId: id, kind: document.kind },
+    });
+  }
+  await queueCloudTrash('project', project.file.title, 'project:' + id, resources);
+}
+
+async function markTrashGroupsSynced(operations: OfflineSaveOperation[]): Promise<void> {
+  const trashIds = [...new Set(operations
+    .map((operation) => operation.trashId)
+    .filter((id): id is string => typeof id === 'string'))];
+  for (const id of trashIds) {
+    const item = await readRecord<OfflineTrashItem>('trash', id);
+    if (!item || item.state === 'synced') continue;
+    const remaining = (await listRecords<OfflineSaveOperation>('operations'))
+      .some((operation) => operation.trashId === id && operation.state !== 'applied');
+    if (!remaining) {
+      item.state = 'synced';
+      item.syncedAt = Date.now();
+      item.expiresAt = item.syncedAt + 30 * 24 * 60 * 60 * 1000;
+      await writeRecord('trash', item);
+    }
+  }
+}
+
+async function purgeExpiredTrash(): Promise<void> {
+  const now = Date.now();
+  const items = await listRecords<OfflineTrashItem>('trash').catch(() => []);
+  for (const item of items) {
+    if (item.state === 'synced' && typeof item.expiresAt === 'number' && item.expiresAt <= now) {
+      await removeRecord('trash', item.id);
+    }
+  }
+}
+
+async function restoreOfflineTrash(id: string): Promise<void> {
+  const item = await readRecord<OfflineTrashItem>('trash', id);
+  if (!item) return;
+  const currentOperations = await listRecords<OfflineSaveOperation>('operations');
+  const deleteOperations = currentOperations.filter((operation) => operation.trashId === id);
+  const restoredOperations: OfflineSaveOperation[] = [];
+  const documents: Array<{ key: string; value: Record<string, unknown>; cachedAt: number; pending?: boolean }> = [];
+  const now = Date.now();
+
+  for (const file of item.files) {
+    documents.push({
+      key: 'api:' + file.targetUrl,
+      value: file.snapshot,
+      cachedAt: now,
+      pending: item.state === 'synced',
+    });
+    if (item.state === 'pending') {
+      if (file.priorOperation) restoredOperations.push(file.priorOperation);
+      continue;
+    }
+    restoredOperations.push({
+      id: writerOperationId('trash-restore'),
+      type: 'create',
+      url: file.restoreUrl,
+      targetUrl: file.targetUrl,
+      path: file.path,
+      baseSha: null,
+      body: file.restoreBody,
+      base: { body: '', file: {} },
+      state: 'pending',
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  await restoreOfflineTrashMutation(
+    id,
+    restoredOperations,
+    documents,
+    deleteOperations.map((operation) => operation.id),
+  );
+  await loadCatalog();
+  if ($('#library-results')) renderLibraryResults();
+  await renderOfflineTrash();
+  status(
+    item.state === 'synced'
+      ? 'Restauração preparada localmente · sincronize para recriar os arquivos no GitHub.'
+      : 'Exclusão cancelada. O conteúdo foi restaurado na biblioteca.',
+    'ok',
+  );
+}
+
+async function renderOfflineTrash(): Promise<void> {
+  const target = $('#offline-trash-items');
+  if (!target) return;
+  await purgeExpiredTrash();
+  const items = (await listRecords<OfflineTrashItem>('trash')).sort((a, b) => b.deletedAt - a.deletedAt);
+  if (!items.length) {
+    target.innerHTML = '<p>Nenhum conteúdo na lixeira.</p>';
+    return;
+  }
+  target.innerHTML = items.map((item) =>
+    '<article class="offline-conflict-card"><div class="offline-conflict-heading"><strong>' + esc(item.title) + '</strong>' +
+    '<span>' + esc(item.kind === 'post' ? 'Post' : item.kind === 'project' ? 'Projeto' : 'Documento') +
+    ' · ' + esc(new Date(item.deletedAt).toLocaleString()) + ' · ' +
+    (item.state === 'synced' ? 'excluído/salvo localmente · retenção de 30 dias' : 'aguardando sincronização') +
+    '</span></div><button class="button" type="button" data-trash-restore="' + esc(item.id) + '">Restaurar</button></article>',
+  ).join('');
+  target.querySelectorAll<HTMLButtonElement>('[data-trash-restore]').forEach((button) => {
+    button.addEventListener('click', () => {
+      void restoreOfflineTrash(button.dataset.trashRestore!).catch((error) => status(formatError(error), 'error'));
+    });
+  });
 }
 
 function sameRemoteDocument(remote: Record<string, unknown>, base: Record<string, unknown>): boolean {
