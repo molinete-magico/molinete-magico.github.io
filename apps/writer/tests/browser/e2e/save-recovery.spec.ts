@@ -383,11 +383,11 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
 
   await page.locator('#back-library').click();
   await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
-  await expect(page.locator('#create-post')).toBeHidden();
+  await expect(page.locator('#create-post')).toBeVisible();
   await page.context().setOffline(true);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
-  await expect(page.locator('#create-post')).toBeHidden();
+  await expect(page.locator('#create-post')).toBeVisible();
   await expect(page.locator('#create-project')).toBeHidden();
   await page.locator('[data-kind="post"][data-id="e2e-post"]').click();
   await expect(page.locator('#attach-file')).toHaveCount(0);
@@ -421,6 +421,147 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
   expect(String(operations[0].path)).toContain('e2e-post');
   expect(operations[0].baseSha).toBe('base-sha-e2e');
   expect((operations[0].body as Record<string, unknown>).body).toContain('alterado no modo cloud');
+
+  const remaining = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const records = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return records;
+  });
+  expect(remaining).toHaveLength(0);
+});
+
+
+test('cloud mode creates a new post offline and publishes it only on manual sync', async ({ page }) => {
+  let remotePosts: Array<Record<string, unknown>> = [];
+  let createdPost: Record<string, unknown> | null = null;
+  let syncPayload: Record<string, unknown> | null = null;
+  let committed = false;
+
+  await page.route('**/api/settings', async (route) => {
+    if (!await page.evaluate(() => navigator.onLine)) {
+      await route.abort('failed');
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+    });
+  });
+
+  await page.route('**/api/posts', async (route) => {
+    if (!remotePosts.length) {
+      const response = await route.fetch();
+      remotePosts = await response.json() as Array<Record<string, unknown>>;
+    }
+    const posts = [...remotePosts];
+    if (committed && createdPost) {
+      posts.push({
+        id: createdPost.id,
+        title: (createdPost.file as Record<string, unknown>).title,
+        draft: (createdPost.file as Record<string, unknown>).draft,
+        tags: [],
+      });
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(posts) });
+  });
+
+  await page.route('**/api/post/**', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.continue();
+      return;
+    }
+    const pathname = new URL(route.request().url()).pathname;
+    if (!pathname.startsWith('/api/post/')) {
+      await route.continue();
+      return;
+    }
+    if (!committed || !createdPost) {
+      await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Post ainda não sincronizado.' }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(createdPost) });
+  });
+
+  await page.route('**/api/sync', async (route) => {
+    syncPayload = route.request().postDataJSON() as Record<string, unknown>;
+    const operations = syncPayload.operations as Array<Record<string, unknown>>;
+    const operation = operations[0];
+    const body = operation.body as Record<string, unknown>;
+    createdPost = {
+      id: body.id,
+      path: operation.path,
+      body: body.body,
+      file: body.file,
+      _sha: 'created-post-sha-e2e',
+    };
+    committed = true;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, commitSha: 'create-post-commit-e2e' }),
+    });
+  });
+
+  await page.goto('/v2');
+  await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
+  await page.context().setOffline(true);
+  await page.locator('#create-post').click();
+  await page.locator('#text-dialog-value').fill('Post criado sem internet');
+  await page.locator('#text-dialog-form button[type="submit"]').click();
+  await expect(page.locator('.block-editor-canvas')).toBeVisible();
+  await placeCaretAtEnd(page);
+  await page.keyboard.type(' primeiro texto escrito offline');
+  await page.locator('#save-document').click();
+  await expect(page.locator('#status-line')).toContainText('pendente de sincronização');
+
+  const queuedBeforeReload = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const records = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return records;
+  });
+  expect(queuedBeforeReload).toHaveLength(1);
+  const create = queuedBeforeReload[0] as { type: string; path: string; baseSha: string | null; body: { id: string; body: string } };
+  expect(create.type).toBe('create');
+  expect(create.baseSha).toBeNull();
+  expect(create.path).toContain('/index.md');
+  expect(create.body.body).toContain('primeiro texto escrito offline');
+
+  await page.reload();
+  const createdCard = page.locator('[data-kind="post"][data-id="' + create.body.id + '"]');
+  await expect(createdCard).toBeVisible();
+  await createdCard.click();
+  await expect(page.locator('.block-editor-canvas')).toContainText('primeiro texto escrito offline');
+
+  await page.context().setOffline(false);
+  await page.locator('#settings-toggle').click();
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#settings-status')).toContainText('1 documento(s) sincronizado(s) no GitHub', { timeout: 10_000 });
+
+  expect(syncPayload).not.toBeNull();
+  const sent = (syncPayload!.operations as Array<Record<string, unknown>>)[0];
+  expect(sent.type).toBe('create');
+  expect(sent.baseSha).toBeNull();
+  expect(sent.path).toBe(create.path);
+  expect((sent.body as Record<string, unknown>).body).toContain('primeiro texto escrito offline');
 
   const remaining = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
