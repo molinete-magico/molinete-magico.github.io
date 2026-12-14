@@ -1,6 +1,7 @@
 const CACHE_NAME = 'writer-v2-shell-v2';
 const SHELL_URLS = [
   '/v2',
+  '/v2/',
   '/v2/client.js',
   '/v2/client.css',
   '/writer.webmanifest',
@@ -133,17 +134,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname === '/v2' && request.mode === 'navigate') {
+  if ((url.pathname === '/v2' || url.pathname === '/v2/') && request.mode === 'navigate') {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
         if (response.ok) {
           const cache = await caches.open(CACHE_NAME);
-          await cache.put('/v2', response.clone());
+          await cache.put(url.pathname, response.clone());
         }
         return response;
       } catch {
-        return (await caches.match('/v2')) || new Response('Writer indisponível offline.', {
+        return (await caches.match(url.pathname)) || await caches.match(url.pathname === '/v2/' ? '/v2' : '/v2/') || new Response('Writer indisponível offline.', {
           status: 503,
           headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });

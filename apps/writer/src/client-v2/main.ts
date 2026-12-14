@@ -405,6 +405,7 @@ async function synchronizeOfflineChanges(): Promise<void> {
     report('Sem conexão. As alterações continuam guardadas neste dispositivo.', 'warn');
     return;
   }
+  await loadBackendMode();
 
   let operations: OfflineSaveOperation[];
   try {
