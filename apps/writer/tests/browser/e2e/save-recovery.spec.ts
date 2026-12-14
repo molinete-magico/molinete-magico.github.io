@@ -293,8 +293,30 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
     return record;
   });
   expect(offlineSelection?.resourceUrls).toContain('/api/post/e2e-post');
+  const offlineGif = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const keys = await new Promise<string[]>((resolve, reject) => {
+      const request = db.transaction('assets', 'readonly').objectStore('assets').getAllKeys();
+      request.onsuccess = () => resolve(request.result as string[]);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return keys.find((key) => String(key).includes('tiny.gif')) ?? null;
+  });
+  expect(offlineGif).toContain('/api/post-image?name=tiny.gif');
 
   await page.context().setOffline(true);
+  const gifResponse = await page.evaluate(async () => {
+    const response = await fetch('/api/post-image?post=e2e-post&name=tiny.gif');
+    return { ok: response.ok, type: response.headers.get('content-type'), size: (await response.blob()).size };
+  });
+  expect(gifResponse.ok).toBe(true);
+  expect(gifResponse.type).toContain('image/gif');
+  expect(gifResponse.size).toBeGreaterThan(0);
   await page.reload();
   await expect(page.locator('#v2-main')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();

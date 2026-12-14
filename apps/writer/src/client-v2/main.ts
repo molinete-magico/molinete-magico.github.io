@@ -1481,12 +1481,120 @@ async function deleteCurrentPost() {
   try { await api('POST', '/api/post/delete', { id: state.currentPost.id }); state.currentPost = null; state.kind = null; await loadCatalog(); showLibrary(); }
   catch (err) { status(formatError(err), 'error'); }
 }
+function offlineAssetKey(input: string): string {
+  const url = new URL(input, window.location.origin);
+  url.searchParams.delete('v');
+  url.searchParams.sort();
+  return url.href;
+}
+
+async function cacheOfflineAsset(input: string, optional = false): Promise<string | null> {
+  const url = new URL(input, window.location.origin);
+  if (url.origin !== window.location.origin) return null;
+  const key = offlineAssetKey(url.href);
+  const cached = await readRecord<{ key: string; blob: Blob }>('assets', key);
+  if (cached?.blob) return key;
+
+  try {
+    const response = await fetch(url.href, { cache: 'no-store' });
+    if (!response.ok) {
+      if (optional && response.status === 404) return null;
+      throw new Error('Não foi possível baixar um recurso offline (HTTP ' + response.status + ').');
+    }
+    const blob = await response.blob();
+    if (blob.size === 0) throw new Error('Um recurso necessário veio vazio.');
+    await writeRecord('assets', {
+      key,
+      blob,
+      contentType: response.headers.get('Content-Type') || blob.type || 'application/octet-stream',
+      size: blob.size,
+      cachedAt: Date.now(),
+    });
+    return key;
+  } catch (error) {
+    if (optional) return null;
+    throw error;
+  }
+}
+
+function localMarkdownImageNames(markdown: string): { names: string[]; external: number } {
+  const names = new Set<string>();
+  let external = 0;
+  const matches = [
+    ...markdown.matchAll(/!\\[[^\\]]*\\]\\(\\s*<?([^\\s)>]+)>?/g),
+    ...markdown.matchAll(/<img\\b[^>]*\\bsrc=["']([^"']+)["']/gi),
+  ];
+  for (const match of matches) {
+    const raw = match[1]?.trim();
+    if (!raw || raw.startsWith('#') || raw.startsWith('data:') || raw.startsWith('blob:')) continue;
+    if (/^(?:https?:)?\\/\\//i.test(raw) || raw.startsWith('/')) {
+      external += 1;
+      continue;
+    }
+    const name = raw.split(/[?#]/, 1)[0].replace(/^\\.\\//, '');
+    if (!name || name.includes('/') || name.includes('..')) {
+      external += 1;
+      continue;
+    }
+    names.add(name);
+  }
+  return { names: [...names], external };
+}
+
+async function cachePostOfflineAssets(post: Post): Promise<{ keys: string[]; external: number }> {
+  const refs = localMarkdownImageNames(post.body);
+  const keys: string[] = [];
+  for (const name of refs.names) {
+    const query = new URLSearchParams({ post: post.id, name });
+    const key = await cacheOfflineAsset('/api/post-image?' + query.toString());
+    if (key) keys.push(key);
+  }
+  const bannerKey = await cacheOfflineAsset('/api/post-banner?post=' + encodeURIComponent(post.id), true);
+  if (bannerKey) keys.push(bannerKey);
+  return { keys, external: refs.external };
+}
+
+async function cacheProjectOfflineAssets(project: Project, docs: ProjectDocument[]): Promise<{ keys: string[]; external: number }> {
+  const keys: string[] = [];
+  let external = 0;
+  if (project.file.cover) {
+    const cover = project.file.cover.split(/[?#]/, 1)[0].split('/').pop() || '';
+    if (cover && !/^https?:/i.test(project.file.cover)) {
+      const query = new URLSearchParams({ project: project.id, name: cover });
+      const key = await cacheOfflineAsset('/api/project-image?' + query.toString(), true);
+      if (key) keys.push(key);
+    } else {
+      external += 1;
+    }
+  }
+
+  for (const doc of docs) {
+    // Encrypted bodies intentionally remain encrypted in IndexedDB; their
+    // image references cannot be inspected until the user unlocks the text.
+    if (doc.body.startsWith('MOLINAS_ENC_V1:')) continue;
+    const refs = localMarkdownImageNames(doc.body);
+    external += refs.external;
+    for (const name of refs.names) {
+      const query = new URLSearchParams({
+        project: doc.projectId,
+        kind: doc.kind,
+        id: doc.id,
+        name,
+      });
+      const key = await cacheOfflineAsset('/api/project-document/image-file?' + query.toString());
+      if (key) keys.push(key);
+    }
+  }
+  return { keys, external };
+}
+
 interface OfflineLibrarySelection {
   key: string;
   type: 'post' | 'project';
   id: string;
   title: string;
   resourceUrls: string[];
+  assetKeys: string[];
   documentCount: number;
   cachedAt: number;
 }
@@ -1495,16 +1603,18 @@ async function savePostTextOffline(id: string): Promise<void> {
   const url = '/api/post/' + encodeURIComponent(id);
   const post = await api<Post>('GET', url);
   const resourceUrls = [url];
+  const assets = await cachePostOfflineAssets(post);
   await writeRecord('catalog', {
     key: 'selection:post:' + id,
     type: 'post',
     id,
     title: post.file.title,
     resourceUrls,
+    assetKeys: assets.keys,
     documentCount: 1,
     cachedAt: Date.now(),
   } satisfies OfflineLibrarySelection);
-  status('Texto do post salvo neste dispositivo. Imagens e anexos ainda não foram baixados.', 'ok');
+  status('Texto do post e ' + assets.keys.length + ' recurso(s) visual(is) salvos neste dispositivo.' + (assets.external ? ' ' + assets.external + ' recurso(s) externo(s) continuam exigindo rede.' : ''), 'ok');
 }
 
 async function saveProjectTextsOffline(id: string): Promise<void> {
@@ -1512,13 +1622,15 @@ async function saveProjectTextsOffline(id: string): Promise<void> {
   const project = await api<Project>('GET', projectUrl);
   const resourceUrls = [projectUrl];
   const docs = project.documents ?? [];
+  const downloadedDocs: ProjectDocument[] = [];
 
   for (const item of docs) {
     const query = new URLSearchParams({ project: id, kind: item.kind, id: item.id });
     const url = '/api/project-document?' + query.toString();
-    await api<ProjectDocument>('GET', url);
+    downloadedDocs.push(await api<ProjectDocument>('GET', url));
     resourceUrls.push(url);
   }
+  const assets = await cacheProjectOfflineAssets(project, downloadedDocs);
 
   await writeRecord('catalog', {
     key: 'selection:project:' + id,
@@ -1526,11 +1638,12 @@ async function saveProjectTextsOffline(id: string): Promise<void> {
     id,
     title: project.file.title,
     resourceUrls,
+    assetKeys: assets.keys,
     documentCount: docs.length + 1,
     cachedAt: Date.now(),
   } satisfies OfflineLibrarySelection);
   status(
-    'Textos do projeto e ' + docs.length + ' documento(s) salvos neste dispositivo. Imagens, banners e anexos ainda não foram baixados.',
+    'Textos do projeto e ' + assets.keys.length + ' recurso(s) visual(is) salvos neste dispositivo.' + (assets.external ? ' ' + assets.external + ' recurso(s) externo(s) continuam exigindo rede.' : ''),
     'ok',
   );
 }
@@ -1554,6 +1667,7 @@ async function removeOfflineLibrarySelection(type: 'post' | 'project', id: strin
     const store = apiCacheStore(url);
     if (store) await removeRecord(store, 'api:' + url);
   }
+  for (const assetKey of selection.assetKeys ?? []) await removeRecord('assets', assetKey);
   await removeRecord('catalog', selectionKey);
   status('Cópia de texto offline removida. O conteúdo remoto foi preservado.', 'ok');
 }
