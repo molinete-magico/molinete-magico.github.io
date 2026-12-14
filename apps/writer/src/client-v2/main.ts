@@ -813,10 +813,14 @@ async function synchronizeCloudOperations(
   }
   await renderOfflineConflicts();
   await renderOfflineTrash();
-  report(
-    ready.length + ' documento(s) sincronizado(s) no GitHub. Commit ' + String(result.commitSha ?? '').slice(0, 7) + '.',
-    'ok',
-  );
+  const syncedAssets = ready.filter((operation) => operation.type === 'asset').length;
+  const syncedDocuments = ready.length - syncedAssets;
+  const summary = syncedAssets && !syncedDocuments
+    ? syncedAssets + ' arquivo(s) sincronizado(s) no GitHub.'
+    : syncedAssets
+      ? syncedDocuments + ' documento(s) e ' + syncedAssets + ' arquivo(s) sincronizado(s) no GitHub.'
+      : syncedDocuments + ' documento(s) sincronizado(s) no GitHub.';
+  report(summary + ' Commit ' + String(result.commitSha ?? '').slice(0, 7) + '.', 'ok');
 }
 
 async function synchronizeOfflineChanges(): Promise<void> {
