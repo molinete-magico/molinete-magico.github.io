@@ -2191,7 +2191,10 @@ async function queueCloudAsset(path: string, file: File): Promise<void> {
 }
 function cloudAssetPath(file: File): string {
   const name = safeUploadName(file.name);
-  if (state.kind === 'post' && state.currentPost) return 'content/posts/' + state.currentPost.id + '/' + name;
+  if (state.kind === 'post' && state.currentPost) {
+    const folder = state.currentPost.path.endsWith('/index.md') ? 'content/posts/' + state.currentPost.id : 'content/posts';
+    return folder + '/' + name;
+  }
   if (state.kind === 'project' && state.currentProject) return 'content/projects/' + state.currentProject.id + '/' + name;
   if (state.currentDoc) {
     const folder = state.currentDoc.kind === 'chapter' ? 'chapters' : state.currentDoc.kind === 'supplement' ? 'supplements' : '';
@@ -2203,8 +2206,11 @@ async function uploadInlineImage(file: File) {
   try {
     const prepared = await prepareImageForUpload(file);
     if (backendMode === 'cloud') {
-      const name = safeUploadName(prepared.name);
-      await queueCloudAsset(cloudAssetPath(prepared), prepared);
+      const original = safeUploadName(prepared.name);
+      const extension = original.match(/\.[^.]+$/)?.[0] ?? '';
+      const name = original.replace(/\.[^.]+$/, '') + '-' + Date.now() + extension;
+      const stored = new File([prepared], name, { type: prepared.type });
+      await queueCloudAsset(cloudAssetPath(stored), stored);
       return { name, alt: name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') };
     }
     const form = new FormData(); form.append('file', prepared);
@@ -2314,7 +2320,8 @@ async function uploadBanner(event: Event) {
     if (backendMode === 'cloud') {
       const extension = prepared.name.match(/\\.[^.]+$/)?.[0] ?? '.webp';
       const name = 'banner' + extension.toLowerCase();
-      await queueCloudAsset('content/posts/' + state.currentPost.id + '/' + name, new File([prepared], name, { type: prepared.type }));
+      const folder = state.currentPost.path.endsWith('/index.md') ? 'content/posts/' + state.currentPost.id : 'content/posts';
+      await queueCloudAsset(folder + '/' + name, new File([prepared], name, { type: prepared.type }));
     } else {
       const form = new FormData(); form.append('file', prepared);
       await api('POST', '/api/post/' + encodeURIComponent(state.currentPost.id) + '/banner', form);
