@@ -788,12 +788,8 @@ async function synchronizeCloudOperations(
   }
 
   const completed = [...ready, ...alreadyAbsent];
-  for (const operation of completed) {
-    if (operation.type !== 'asset') continue;
-    const localUrl = pendingAssetUrls.get(operation.path);
-    if (localUrl) URL.revokeObjectURL(localUrl);
-    pendingAssetUrls.delete(operation.path);
-  }
+  // Keep object URLs alive for the currently open editor; a reload will read
+  // the published asset from the cloud API instead.
   await Promise.all(completed.map((operation) => removeRecord('operations', operation.id)));
   await markTrashGroupsSynced(completed);
   for (const operation of ready) {
