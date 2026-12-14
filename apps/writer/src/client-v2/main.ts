@@ -1616,8 +1616,8 @@ function fillMetadata() {
     state.bannerAvailable = Boolean(p.file.bannerPosition || p.file.bannerFit);
     const bannerPreview = $('#post-banner-preview') as HTMLImageElement;
     bannerPreview.hidden = true;
-    bannerPreview.onload = () => { state.bannerAvailable = true; bannerPreview.hidden = false; ($('#remove-post-banner') as HTMLButtonElement).hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); bannerPreview.style.objectFit = p.file.bannerFit ?? 'cover'; };
-    bannerPreview.onerror = () => { if (!p.file.bannerPosition && !p.file.bannerFit) state.bannerAvailable = false; bannerPreview.hidden = true; ($('#remove-post-banner') as HTMLButtonElement).hidden = true; };
+    bannerPreview.onload = () => { state.bannerAvailable = true; bannerPreview.hidden = false; const removeButton = $('#remove-post-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); bannerPreview.style.objectFit = p.file.bannerFit ?? 'cover'; };
+    bannerPreview.onerror = () => { if (!p.file.bannerPosition && !p.file.bannerFit) state.bannerAvailable = false; bannerPreview.hidden = true; const removeButton = $('#remove-post-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = true; };
     const pendingBanner = [...pendingAssetUrls.entries()].find(([assetPath]) =>
       assetPath.startsWith('content/posts/' + p.id + '/banner-'),
     )?.[1];
@@ -1644,8 +1644,8 @@ function fillMetadata() {
         assetPath.startsWith('content/projects/' + p.id + '/banner-'),
       )?.[1];
       bannerPreview.src = pendingBanner ?? '/api/project-image?project=' + encodeURIComponent(p.id) + '&name=' + encodeURIComponent(bannerName) + '&v=' + Date.now();
-      bannerPreview.onload = () => { bannerPreview.hidden = false; ($('#remove-project-banner') as HTMLButtonElement).hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); };
-      bannerPreview.onerror = () => { bannerPreview.hidden = true; ($('#remove-project-banner') as HTMLButtonElement).hidden = true; };
+      bannerPreview.onload = () => { bannerPreview.hidden = false; const removeButton = $('#remove-project-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); };
+      bannerPreview.onerror = () => { bannerPreview.hidden = true; const removeButton = $('#remove-project-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = true; };
     }
   } else if (state.currentDoc) {
     title.value = state.currentDoc.file.title; state.editor?.setMarkdown(state.currentDoc.body);
@@ -2357,7 +2357,7 @@ async function uploadBanner(event: Event) {
     state.bannerAvailable = true;
     const preview = $('#post-banner-preview') as HTMLImageElement;
     preview.src = backendMode === 'cloud' ? URL.createObjectURL(prepared) : '/api/post-banner?post=' + encodeURIComponent(state.currentPost.id) + '&v=' + Date.now();
-    preview.hidden = false; ($('#remove-post-banner') as HTMLButtonElement).hidden = false;
+    preview.hidden = false; const removeButton = $('#remove-post-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false;
     markDirty(); status(backendMode === 'cloud' ? 'Banner guardado localmente; sincronize para publicá-lo.' : 'Banner enviado; salve para registrar o enquadramento');
   }
   catch (err) { status(formatError(err), 'error'); }
@@ -2385,7 +2385,7 @@ async function uploadProjectCover(event: Event) {
     }
     ($('#project-cover') as HTMLInputElement).value = cover;
     const preview = $('#project-banner-preview') as HTMLImageElement;
-    preview.hidden = false; ($('#remove-project-banner') as HTMLButtonElement).hidden = false; state.currentProject.file.bannerPosition = String(($('#project-banner-position') as HTMLInputElement).value) + '%';
+    preview.hidden = false; const removeButton = $('#remove-project-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false; state.currentProject.file.bannerPosition = String(($('#project-banner-position') as HTMLInputElement).value) + '%';
     markDirty(); status(backendMode === 'cloud' ? 'Banner guardado localmente; sincronize para publicá-lo.' : 'Banner do projeto enviado');
   } catch (err) { status(formatError(err), 'error'); }
   finally { input.value = ''; }
