@@ -68,7 +68,50 @@ GitHub Actions
 ### O que NÃO acontece
 
 - Posts com `draft: true` não são incluídos no build
-- O Writer não é deployado (é ferramenta local)
+- O Digital Garden não é migrado para a Vercel
+- O deploy do blog não depende do Writer
+
+## Writer V2 PWA — preparação de deploy na Vercel
+
+O Writer agora possui uma implementação cloud separada do servidor local.
+A intenção é hospedar somente o Writer/API na Vercel; o Digital Garden
+continua no GitHub Pages, com Markdown como fonte oficial.
+
+### Estrutura de deploy
+
+- O projeto Vercel deve usar a raiz deste repositório como **Root Directory**.
+- O `index.ts` da raiz exporta o Hono cloud app.
+- O `vercel.json` define `npm ci` e `npm run build:writer:vercel`.
+- O build gera os arquivos estáticos do PWA em `public/` (diretório ignorado pelo Git).
+- A versão do Node.js do projeto Vercel deve ser 22, alinhada ao CI.
+- O shell abre em `/v2/`; o manifest e o Service Worker ficam na raiz para controlar o escopo PWA.
+
+### Configuração externa obrigatória
+
+1. Criar uma GitHub App para o Writer e habilitar o fluxo de autorização do usuário.
+2. Definir a callback URL como `https://SEU-DOMINIO/api/auth/github/callback`.
+3. Conceder à App somente as permissões de repositório **Contents: Read and write** e **Metadata: Read**.
+4. Instalar a App somente em `molinete-magico/molinete-magico.github.io`.
+5. Criar um projeto Vercel na raiz do repositório e adicionar as variáveis descritas em `.env.example`.
+6. Configurar `WRITER_APP_ORIGIN` com a origem HTTPS exata, sem caminho.
+7. Usar uma chave forte para `WRITER_SESSION_SECRET` (por exemplo, gerar com `openssl rand -base64 48`).
+
+As variáveis contêm credenciais privadas da GitHub App. Devem ser cadastradas
+somente no painel de Environment Variables da Vercel; nunca em arquivos
+versionados, no bundle do cliente ou no IndexedDB.
+
+### Limitações desta preparação
+
+O código e o build estão preparados, mas ainda não há projeto Vercel criado,
+domínio configurado, GitHub App instalada ou variáveis de ambiente fornecidas.
+Portanto, **não existe deploy cloud confirmado**. A branch de implementação
+permanece em Draft até terminar a validação, configurar as credenciais e
+concluir o fluxo de criação/remoção/upload que ainda não está suportado no
+modo cloud.
+
+O modo cloud sincroniza atualizações de documentos existentes já baixados.
+Criação de posts/projetos/capítulos, lixeira, renomeação/movimentação e
+uploads binários ainda não estão implementados nesse provider.
 
 ## Build Local
 
