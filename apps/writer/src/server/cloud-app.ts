@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -922,7 +922,7 @@ app.post('/api/git/push', (c) => c.json({
 app.post('/api/workspace', (c) => c.json({ error: 'O workspace local não pode ser alterado no modo cloud.' }, 403));
 
 
-async function serveWriterStatic(c: Parameters<Parameters<typeof app.get>[1]>[0], file: string) {
+async function serveWriterStatic(c: Context, file: string) {
   const contentTypes: Record<string, string> = {
     html: 'text/html; charset=utf-8',
     js: 'text/javascript; charset=utf-8',
