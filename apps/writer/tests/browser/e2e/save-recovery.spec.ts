@@ -257,10 +257,9 @@ test('cloud conflict resolution rebases the next manual sync on the newly observ
   await page.route('**/api/post/e2e-post', async (route) => {
     const response = await route.fetch();
     const remote = await response.json() as Record<string, unknown>;
-    if (remoteChanged) {
-      remote.body = 'Versão remota aceita como nova base.';
-      remote._sha = 'remote-sha-after-conflict';
-    }
+    remote.path = String(remote.path || 'content/posts/e2e-post.md');
+    remote._sha = remoteChanged ? 'remote-sha-after-conflict' : 'initial-sha-before-conflict';
+    if (remoteChanged) remote.body = 'Versão remota aceita como nova base.';
     await route.fulfill({ response, json: remote });
   });
   await page.route('**/api/sync', async (route) => {
@@ -441,17 +440,28 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
 });
 
 test('PWA caches the Writer V2 shell and reopens the library without a network connection', async ({ page }) => {
-  let settingsRequests = 0;
-  await page.route('**/api/settings', async (route) => {
-    if (settingsRequests++ === 0) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
-      });
-      return;
-    }
-    await route.continue();
+  await page.addInitScript(() => {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const requestUrl = new URL(
+        typeof input === 'string' ? input : input instanceof Request ? input.url : String(input),
+        window.location.href,
+      );
+      if (
+        requestUrl.pathname === '/api/settings' &&
+        !localStorage.getItem('writer-e2e-cloud-settings-injected')
+      ) {
+        localStorage.setItem('writer-e2e-cloud-settings-injected', '1');
+        return new Response(JSON.stringify({
+          mode: 'cloud',
+          workspace: { root: null, contentRoot: 'content' },
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return nativeFetch(input, init);
+    };
   });
   await page.goto('/v2');
   await expect(page.locator('#v2-main')).toBeVisible();
