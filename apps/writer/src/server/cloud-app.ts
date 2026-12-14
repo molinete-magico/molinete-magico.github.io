@@ -786,7 +786,7 @@ app.post('/api/sync', async (c) => {
         const projectId = String(body.projectId ?? '');
         const kind = String(body.kind ?? '');
         const expectedPath = route === '/api/post/save'
-          ? 'content/posts/' + id + '/index.md'
+          ? (path === 'content/posts/' + id + '.md' ? 'content/posts/' + id + '.md' : 'content/posts/' + id + '/index.md')
           : route === '/api/project/save'
             ? 'content/projects/' + id + '/project.md'
             : route === '/api/project-document/save' && ['document', 'chapter', 'supplement'].includes(kind)
