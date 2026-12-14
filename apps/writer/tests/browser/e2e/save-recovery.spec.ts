@@ -247,6 +247,7 @@ test('preserves a concurrent remote edit as a conflict until the user chooses a 
 test('cloud conflict resolution rebases the next manual sync on the newly observed SHA', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
   let syncPayload: Record<string, unknown> | null = null;
+  let remoteChanged = false;
 
   await page.route('**/api/settings', (route) => route.fulfill({
     status: 200,
@@ -256,8 +257,10 @@ test('cloud conflict resolution rebases the next manual sync on the newly observ
   await page.route('**/api/post/e2e-post', async (route) => {
     const response = await route.fetch();
     const remote = await response.json() as Record<string, unknown>;
-    remote.body = 'Versão remota aceita como nova base.';
-    remote._sha = 'remote-sha-after-conflict';
+    if (remoteChanged) {
+      remote.body = 'Versão remota aceita como nova base.';
+      remote._sha = 'remote-sha-after-conflict';
+    }
     await route.fulfill({ response, json: remote });
   });
   await page.route('**/api/sync', async (route) => {
@@ -277,6 +280,7 @@ test('cloud conflict resolution rebases the next manual sync on the newly observ
   await expect(page.locator('#status-line')).toContainText('pendente de sincronização');
 
   await page.context().setOffline(false);
+  remoteChanged = true;
   await page.locator('#settings-toggle').click();
   await page.locator('#sync-offline').click();
   await expect(page.locator('#offline-conflicts')).toContainText('Versão remota aceita como nova base.');
