@@ -705,7 +705,8 @@ app.get('/api/project-image', async (c) => {
     const gh = provider();
     const snapshot = await gh.getSnapshot();
     projectPath(snapshot, projectId);
-    const file = await gh.readFile('content/projects/' + projectId + '/' + name, snapshot);
+    const file = await gh.readFile('apps/blog/public/projects/' + projectId + '/' + name, snapshot)
+      ?? await gh.readFile('content/projects/' + projectId + '/' + name, snapshot);
     if (!file) return c.json({ error: 'Imagem não encontrada.' }, 404);
     return new Response(new Uint8Array(file.bytes), {
       headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' },
