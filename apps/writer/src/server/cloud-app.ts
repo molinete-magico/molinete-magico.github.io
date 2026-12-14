@@ -341,7 +341,7 @@ function dateStamp(): string {
 }
 
 function serialisePostMeta(file: Record<string, unknown>, existing: Record<string, unknown>, changeDate: boolean): Record<string, unknown> {
-  const meta = {
+  const meta: Record<string, unknown> = {
     ...file,
     pubDate: changeDate && typeof file.pubDate === 'string' ? file.pubDate : existing.pubDate,
     updatedDate: file.draft ? file.updatedDate : dateStamp(),
@@ -377,7 +377,7 @@ function operationMarkdown(
   }
 
   if (route === '/api/project/save') {
-    const next = {
+    const next: Record<string, unknown> = {
       ...parsed.data,
       ...file,
       title: stringOr(file.title, 'Projeto'),
@@ -782,7 +782,7 @@ app.post('/api/sync', async (c) => {
     );
     return c.json({ ok: true, ...result });
   } catch (error) {
-    const status = error instanceof GitHubApiError ? error.status : 502;
+    const status: 409 | 502 = error instanceof GitHubApiError && error.status === 409 ? 409 : 502;
     return c.json({ error: error instanceof Error ? error.message : 'Falha ao sincronizar com o GitHub.' }, status);
   }
 });
