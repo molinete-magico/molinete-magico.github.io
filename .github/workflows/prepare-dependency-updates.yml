@@ -25,14 +25,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install current lockfile
-        run: npm ci
       - name: Resolve patched dependency versions within declared ranges
         id: audit-fix
         continue-on-error: true
         run: |
+          npm install --package-lock-only --ignore-scripts
           npm update --workspaces --include-workspace-root
-          npm install --package-lock-only
+          npm install --package-lock-only --ignore-scripts
+      - name: Verify clean dependency installation
+        run: npm ci
       - name: Reinstall resolved lockfile
         id: reinstall
         continue-on-error: true
