@@ -83,6 +83,7 @@ async function cacheApiResponse(url: string, value: unknown): Promise<void> {
 let offlineSaveQueued = false;
 
 interface OfflineSaveOperation {
+  [key: string]: unknown;
   id: string;
   type: 'update';
   url: string;
