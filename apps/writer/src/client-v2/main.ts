@@ -1641,7 +1641,7 @@ function fillMetadata() {
     if (p.file.cover) {
       const bannerName = p.file.cover.split('/').pop() || 'banner.webp';
       const pendingBanner = [...pendingAssetUrls.entries()].find(([assetPath]) =>
-        assetPath.startsWith('content/projects/' + p.id + '/banner-'),
+        assetPath.startsWith('apps/blog/public/projects/' + p.id + '/banner-'),
       )?.[1];
       bannerPreview.src = pendingBanner ?? '/api/project-image?project=' + encodeURIComponent(p.id) + '&name=' + encodeURIComponent(bannerName) + '&v=' + Date.now();
       bannerPreview.onload = () => { bannerPreview.hidden = false; const removeButton = $('#remove-project-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); };
