@@ -1,0 +1,806 @@
+import { Hono } from 'hono';
+import { getCookie, setCookie } from 'hono/cookie';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import yaml from 'js-yaml';
+import type {
+  Post,
+  PostListItem,
+  PostMeta,
+  Project,
+  ProjectDocument,
+  ProjectDocumentKind,
+  ProjectDocumentListItem,
+  ProjectDocumentMeta,
+  ProjectListItem,
+  ProjectMeta,
+} from '../shared/types.ts';
+import {
+  GitHubApiError,
+  GitHubAppProvider,
+  githubRepositoryConfigFromEnv,
+  validateRepositoryPath,
+  type GitSnapshot,
+} from './github-app-provider.ts';
+
+const SESSION_COOKIE = '__Host-writer_session';
+const STATE_COOKIE = '__Host-writer_oauth_state';
+const SESSION_TTL_SECONDS = 8 * 60 * 60;
+const OAUTH_STATE_TTL_SECONDS = 10 * 60;
+
+type SessionPayload = { login: string; id: number; iat: number; exp: number };
+type ParsedMarkdown = { body: string; data: Record<string, unknown> };
+
+let cachedProvider: GitHubAppProvider | null = null;
+
+function provider(): GitHubAppProvider {
+  if (!cachedProvider) cachedProvider = new GitHubAppProvider(githubRepositoryConfigFromEnv());
+  return cachedProvider;
+}
+
+function env(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error('A variável de ambiente ' + name + ' não foi configurada.');
+  return value;
+}
+
+function sessionSecret(): string {
+  const value = env('WRITER_SESSION_SECRET');
+  if (value.length < 32) throw new Error('WRITER_SESSION_SECRET precisa ter pelo menos 32 caracteres.');
+  return value;
+}
+
+function appOrigin(requestUrl: string): string {
+  const configured = process.env.WRITER_APP_ORIGIN?.trim();
+  return new URL(configured || requestUrl).origin;
+}
+
+function signedValue(value: string): string {
+  const payload = Buffer.from(value, 'utf8').toString('base64url');
+  const signature = createHmac('sha256', sessionSecret()).update(payload).digest('base64url');
+  return payload + '.' + signature;
+}
+
+function verifySignedValue(value: string | undefined): string | null {
+  if (!value) return null;
+  const [payload, suppliedSignature] = value.split('.');
+  if (!payload || !suppliedSignature) return null;
+  const expected = createHmac('sha256', sessionSecret()).update(payload).digest();
+  let actual: Buffer;
+  try { actual = Buffer.from(suppliedSignature, 'base64url'); } catch { return null; }
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  try { return Buffer.from(payload, 'base64url').toString('utf8'); } catch { return null; }
+}
+
+function readSession(request: Request): SessionPayload | null {
+  const rawCookie = request.headers.get('cookie') ?? '';
+  const match = rawCookie.split(';').map((part) => part.trim())
+    .find((part) => part.startsWith(SESSION_COOKIE + '='));
+  const signed = match?.slice(SESSION_COOKIE.length + 1);
+  const raw = verifySignedValue(signed);
+  if (!raw) return null;
+  try {
+    const session = JSON.parse(raw) as SessionPayload;
+    if (
+      typeof session.login !== 'string' ||
+      typeof session.id !== 'number' ||
+      typeof session.exp !== 'number' ||
+      session.exp <= Math.floor(Date.now() / 1000)
+    ) return null;
+    if (session.login.toLowerCase() !== env('WRITER_ALLOWED_GITHUB_USER').toLowerCase()) return null;
+    return session;
+  } catch {
+    return null;
+  }
+}
+
+function parseMarkdown(text: string): ParsedMarkdown {
+  const source = text.startsWith('\uFEFF') ? text.slice(1) : text;
+  const opening = /^---[ \t]*\r?\n/.exec(source);
+  if (!opening) return { body: source.trim(), data: {} };
+  const closingPattern = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/gm;
+  closingPattern.lastIndex = opening[0].length;
+  const closing = closingPattern.exec(source);
+  if (!closing) return { body: source.trim(), data: {} };
+  const parsed = yaml.load(source.slice(opening[0].length, closing.index));
+  const data = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown>
+    : {};
+  return { body: source.slice(closing.index + closing[0].length).trim(), data };
+}
+
+function renderMarkdown(meta: Record<string, unknown>, body: string): string {
+  return `---\n${yaml.dump(meta, { lineWidth: 90 }).trimEnd()}\n---\n\n${body.trim()}\n`;
+}
+
+function stringOr(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim() ? value : fallback;
+}
+
+function safePostId(id: string): string {
+  if (
+    !id || id.trim() !== id || id === '.' || id === '..' ||
+    id.includes('/') || id.includes('\\') || id.includes('\0') ||
+    id.length > 120
+  ) throw new Error('Identificador de post inválido.');
+  return id;
+}
+
+function safeProjectId(id: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,100}$/.test(id)) throw new Error('Identificador de projeto inválido.');
+  return id;
+}
+
+function safeDocumentId(id: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,100}$/.test(id)) throw new Error('Identificador de documento inválido.');
+  return id;
+}
+
+function postMeta(data: Record<string, unknown>, id: string): PostMeta {
+  return {
+    title: stringOr(data.title, id),
+    description: typeof data.description === 'string' ? data.description : '',
+    pubDate: stringOr(data.pubDate, ''),
+    tags: Array.isArray(data.tags) ? data.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+    draft: Boolean(data.draft),
+    ...(typeof data.updatedDate === 'string' ? { updatedDate: data.updatedDate } : {}),
+    ...(typeof data.bannerPosition === 'string' ? { bannerPosition: data.bannerPosition } : {}),
+    ...(data.bannerFit === 'fill' ? { bannerFit: 'fill' as const } : {}),
+  };
+}
+
+function projectMeta(data: Record<string, unknown>, id: string): ProjectMeta {
+  return {
+    ...data,
+    title: stringOr(data.title, id),
+    type: data.type === 'rpg' ? 'rpg' : 'story',
+    description: typeof data.description === 'string' ? data.description : '',
+    published: typeof data.published === 'boolean' ? data.published : false,
+    showHomepage: typeof data.showHomepage === 'boolean' ? data.showHomepage : true,
+    order: typeof data.order === 'number' ? data.order : 0,
+    ...(typeof data.cover === 'string' ? { cover: data.cover } : {}),
+    ...(typeof data.bannerPosition === 'string' ? { bannerPosition: data.bannerPosition } : {}),
+  };
+}
+
+function documentMeta(data: Record<string, unknown>, id: string): ProjectDocumentMeta {
+  return {
+    ...data,
+    title: stringOr(data.title, id || 'Documento principal'),
+    published: typeof data.published === 'boolean' ? data.published : true,
+    order: typeof data.order === 'number' ? data.order : 0,
+  };
+}
+
+function postPath(snapshot: GitSnapshot, idValue: string): string {
+  const id = safePostId(idValue);
+  const flat = 'content/posts/' + id + '.md';
+  const folder = 'content/posts/' + id + '/index.md';
+  if (snapshot.byPath.has(flat)) return flat;
+  if (snapshot.byPath.has(folder)) return folder;
+  throw new Error('Post não encontrado: ' + id);
+}
+
+function projectPath(snapshot: GitSnapshot, idValue: string): string {
+  const id = safeProjectId(idValue);
+  const file = 'content/projects/' + id + '/project.md';
+  if (!snapshot.byPath.has(file)) throw new Error('Projeto não encontrado: ' + id);
+  return file;
+}
+
+function documentPath(
+  snapshot: GitSnapshot,
+  projectIdValue: string,
+  kindValue: string,
+  idValue: string,
+): string {
+  const projectId = safeProjectId(projectIdValue);
+  if (!['document', 'chapter', 'supplement'].includes(kindValue)) throw new Error('Tipo de documento inválido.');
+  const kind = kindValue as ProjectDocumentKind;
+  if (kind === 'document') {
+    if (idValue && idValue !== 'document') throw new Error('Identificador inválido para o documento principal.');
+    const file = 'content/projects/' + projectId + '/document.md';
+    if (!snapshot.byPath.has(file)) throw new Error('Documento principal não encontrado.');
+    return file;
+  }
+  const id = safeDocumentId(idValue);
+  const folder = kind === 'chapter' ? 'chapters' : 'supplements';
+  const file = 'content/projects/' + projectId + '/' + folder + '/' + id + '.md';
+  if (!snapshot.byPath.has(file)) throw new Error('Documento não encontrado.');
+  return file;
+}
+
+async function readPost(
+  gh: GitHubAppProvider,
+  snapshot: GitSnapshot,
+  idValue: string,
+): Promise<Post> {
+  const id = safePostId(idValue);
+  const path = postPath(snapshot, id);
+  const file = await gh.readFile(path, snapshot);
+  if (!file) throw new Error('Post não encontrado.');
+  const parsed = parseMarkdown(file.text);
+  return { id, path, body: parsed.body, file: postMeta(parsed.data, id), _sha: file.sha } as Post;
+}
+
+async function readProjectDocuments(
+  gh: GitHubAppProvider,
+  snapshot: GitSnapshot,
+  projectId: string,
+): Promise<ProjectDocumentListItem[]> {
+  const base = 'content/projects/' + safeProjectId(projectId) + '/';
+  const paths = snapshot.entries.map((entry) => entry.path).filter((path) =>
+    path.startsWith(base) &&
+    (path === base + 'document.md' ||
+      /^content\/projects\/[^/]+\/(?:chapters|supplements)\/[^/]+\.md$/.test(path)),
+  );
+
+  const rows = await Promise.all(paths.map(async (path): Promise<ProjectDocumentListItem | null> => {
+    const file = await gh.readFile(path, snapshot);
+    if (!file) return null;
+    const idPart = path.split('/').pop()!.replace(/\.md$/, '');
+    const kind: ProjectDocumentKind = path.endsWith('/document.md')
+      ? 'document'
+      : path.includes('/chapters/')
+        ? 'chapter'
+        : 'supplement';
+    const id = kind === 'document' ? 'document' : idPart;
+    const parsed = parseMarkdown(file.text);
+    const meta = documentMeta(parsed.data, id);
+    return {
+      id,
+      kind,
+      title: meta.title,
+      published: meta.published,
+      order: meta.order,
+      path,
+    };
+  }));
+
+  const group = (kind: ProjectDocumentKind) => kind === 'document' ? 0 : kind === 'chapter' ? 1 : 2;
+  return rows.filter((row): row is ProjectDocumentListItem => row !== null).sort((a, b) =>
+    group(a.kind) - group(b.kind) ||
+    a.order - b.order ||
+    a.title.localeCompare(b.title, 'pt-BR'),
+  );
+}
+
+async function readProject(
+  gh: GitHubAppProvider,
+  snapshot: GitSnapshot,
+  idValue: string,
+): Promise<Project> {
+  const id = safeProjectId(idValue);
+  const path = projectPath(snapshot, id);
+  const file = await gh.readFile(path, snapshot);
+  if (!file) throw new Error('Projeto não encontrado.');
+  const parsed = parseMarkdown(file.text);
+  return {
+    id,
+    path,
+    body: parsed.body,
+    file: projectMeta(parsed.data, id),
+    documents: await readProjectDocuments(gh, snapshot, id),
+    _sha: file.sha,
+  } as Project;
+}
+
+async function readProjectDocument(
+  gh: GitHubAppProvider,
+  snapshot: GitSnapshot,
+  projectIdValue: string,
+  kindValue: string,
+  idValue: string,
+): Promise<ProjectDocument> {
+  const projectId = safeProjectId(projectIdValue);
+  const kind = kindValue as ProjectDocumentKind;
+  const path = documentPath(snapshot, projectId, kindValue, idValue);
+  const file = await gh.readFile(path, snapshot);
+  if (!file) throw new Error('Documento não encontrado.');
+  const id = kind === 'document' ? 'document' : idValue;
+  const parsed = parseMarkdown(file.text);
+  return {
+    projectId,
+    id,
+    kind,
+    path,
+    body: parsed.body,
+    file: documentMeta(parsed.data, id),
+    _sha: file.sha,
+  } as ProjectDocument;
+}
+
+function imageMime(name: string): string {
+  const extension = name.slice(name.lastIndexOf('.')).toLowerCase();
+  const mimes: Record<string, string> = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.avif': 'image/avif',
+  };
+  const type = mimes[extension];
+  if (!type) throw new Error('Formato de imagem não suportado.');
+  return type;
+}
+
+function safeImageName(nameValue: string): string {
+  const name = nameValue.trim();
+  if (!name || name !== name.split('/').pop() || name.includes('\\') || name === '.' || name === '..') {
+    throw new Error('Nome de imagem inválido.');
+  }
+  imageMime(name);
+  return name;
+}
+
+function dateStamp(): string {
+  const date = new Date();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return date.getFullYear() + '-' + mm + '-' + dd;
+}
+
+function serialisePostMeta(file: Record<string, unknown>, existing: Record<string, unknown>, changeDate: boolean): Record<string, unknown> {
+  const meta = {
+    ...file,
+    pubDate: changeDate && typeof file.pubDate === 'string' ? file.pubDate : existing.pubDate,
+    updatedDate: file.draft ? file.updatedDate : dateStamp(),
+  };
+  return {
+    title: stringOr(meta.title, 'Sem título'),
+    description: typeof meta.description === 'string' ? meta.description : '',
+    pubDate: stringOr(meta.pubDate, ''),
+    ...(Array.isArray(meta.tags) && meta.tags.length ? { tags: meta.tags } : {}),
+    draft: Boolean(meta.draft),
+    ...(typeof meta.updatedDate === 'string' && meta.updatedDate ? { updatedDate: meta.updatedDate } : {}),
+    ...(typeof meta.bannerPosition === 'string' && meta.bannerPosition ? { bannerPosition: meta.bannerPosition } : {}),
+    ...(meta.bannerFit === 'fill' ? { bannerFit: 'fill' } : {}),
+  };
+}
+
+function operationMarkdown(
+  operation: Record<string, unknown>,
+  existingText: string,
+): string {
+  const parsed = parseMarkdown(existingText);
+  const body = typeof operation.body === 'string' ? operation.body : '';
+  const file = operation.file && typeof operation.file === 'object'
+    ? operation.file as Record<string, unknown>
+    : {};
+  const route = String(operation.url ?? '');
+
+  if (route === '/api/post/save') {
+    return renderMarkdown(
+      serialisePostMeta(file, parsed.data, Boolean(operation.changeDate)),
+      body,
+    );
+  }
+
+  if (route === '/api/project/save') {
+    const next = {
+      ...parsed.data,
+      ...file,
+      title: stringOr(file.title, 'Projeto'),
+      type: file.type === 'rpg' ? 'rpg' : 'story',
+      description: typeof file.description === 'string' ? file.description : '',
+      published: Boolean(file.published),
+      showHomepage: typeof file.showHomepage === 'boolean' ? file.showHomepage : true,
+      order: typeof file.order === 'number' ? file.order : 0,
+    };
+    if (typeof next.cover !== 'string' || !next.cover.trim()) delete (next as Record<string, unknown>).cover;
+    if (typeof next.bannerPosition !== 'string' || !next.bannerPosition.trim()) delete (next as Record<string, unknown>).bannerPosition;
+    return renderMarkdown(next, body);
+  }
+
+  if (route === '/api/project-document/save') {
+    const next = {
+      ...parsed.data,
+      ...file,
+      title: stringOr(file.title, 'Documento'),
+      published: Boolean(file.published),
+      order: Number.isFinite(file.order) ? Number(file.order) : 0,
+    };
+    return renderMarkdown(next, body);
+  }
+
+  throw new Error('Tipo de operação cloud ainda não suportado: ' + route);
+}
+
+const app = new Hono();
+
+app.use('/api/*', async (c, next) => {
+  const path = c.req.path;
+  const publicPath = [
+    '/api/health',
+    '/api/settings',
+    '/api/auth/github',
+    '/api/auth/github/callback',
+    '/api/auth/session',
+  ].includes(path);
+
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method)) {
+    const expected = appOrigin(c.req.url);
+    const origin = c.req.header('origin');
+    if (!origin || new URL(origin).origin !== expected) {
+      return c.json({ error: 'Origem não autorizada.' }, 403);
+    }
+  }
+
+  if (!publicPath && !readSession(c.req.raw)) {
+    return c.json({ error: 'Sessão GitHub ausente ou expirada.' }, 401);
+  }
+  await next();
+});
+
+app.get('/api/health', (c) => c.json({ ok: true, service: 'writer-cloud' }));
+
+app.get('/api/settings', (c) => c.json({
+  mode: 'cloud',
+  workspace: { root: null, contentRoot: 'content' },
+  repository: {
+    owner: process.env.GITHUB_REPO_OWNER ?? null,
+    repo: process.env.GITHUB_REPO_NAME ?? null,
+    branch: process.env.GITHUB_BRANCH ?? 'main',
+  },
+}));
+
+app.get('/api/auth/session', (c) => {
+  const session = readSession(c.req.raw);
+  return c.json(session
+    ? { authenticated: true, login: session.login, expiresAt: session.exp }
+    : { authenticated: false });
+});
+
+app.get('/api/auth/github', (c) => {
+  const state = randomBytes(32).toString('hex');
+  const origin = appOrigin(c.req.url);
+  const callback = process.env.GITHUB_OAUTH_CALLBACK_URL?.trim() ||
+    new URL('/api/auth/github/callback', origin).toString();
+  const url = new URL('https://github.com/login/oauth/authorize');
+  url.searchParams.set('client_id', env('GITHUB_APP_CLIENT_ID'));
+  url.searchParams.set('redirect_uri', callback);
+  url.searchParams.set('state', state);
+  url.searchParams.set('allow_signup', 'false');
+
+  setCookie(c, STATE_COOKIE, signedValue(state), {
+    path: '/',
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax',
+    maxAge: OAUTH_STATE_TTL_SECONDS,
+  });
+  return c.redirect(url.toString(), 302);
+});
+
+app.get('/api/auth/github/callback', async (c) => {
+  const state = c.req.query('state') ?? '';
+  const signedState = getCookie(c, STATE_COOKIE);
+  const expectedState = verifySignedValue(signedState);
+  setCookie(c, STATE_COOKIE, '', { path: '/', httpOnly: true, secure: true, sameSite: 'Lax', maxAge: 0 });
+
+  if (!state || !expectedState || state !== expectedState) {
+    return c.text('A validação OAuth falhou. Feche a janela e tente entrar novamente.', 400);
+  }
+  const code = c.req.query('code');
+  if (!code) return c.text('O GitHub não retornou um código de autorização.', 400);
+
+  const clientId = env('GITHUB_APP_CLIENT_ID');
+  const clientSecret = env('GITHUB_APP_CLIENT_SECRET');
+  const callback = process.env.GITHUB_OAUTH_CALLBACK_URL?.trim() ||
+    new URL('/api/auth/github/callback', appOrigin(c.req.url)).toString();
+  const tokenResponse = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: clientId,
+      client_secret: clientSecret,
+      code,
+      redirect_uri: callback,
+      state,
+    }),
+  });
+  const tokenData = await tokenResponse.json() as { access_token?: string; error_description?: string };
+  if (!tokenResponse.ok || !tokenData.access_token) {
+    return c.text(tokenData.error_description || 'Não foi possível autenticar no GitHub.', 401);
+  }
+
+  const userResponse = await fetch('https://api.github.com/user', {
+    headers: {
+      Authorization: 'Bearer ' + tokenData.access_token,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
+  });
+  const user = await userResponse.json() as { id?: number; login?: string };
+  if (!userResponse.ok || !user.id || !user.login) return c.text('Não foi possível validar a conta GitHub.', 401);
+  if (user.login.toLowerCase() !== env('WRITER_ALLOWED_GITHUB_USER').toLowerCase()) {
+    return c.text('Esta conta GitHub não está autorizada a acessar o Writer.', 403);
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const session: SessionPayload = {
+    login: user.login,
+    id: user.id,
+    iat: now,
+    exp: now + SESSION_TTL_SECONDS,
+  };
+  setCookie(c, SESSION_COOKIE, signedValue(JSON.stringify(session)), {
+    path: '/',
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax',
+    maxAge: SESSION_TTL_SECONDS,
+  });
+  return c.redirect(new URL('/v2/', appOrigin(c.req.url)).toString(), 302);
+});
+
+app.post('/api/auth/logout', (c) => {
+  setCookie(c, SESSION_COOKIE, '', { path: '/', httpOnly: true, secure: true, sameSite: 'Lax', maxAge: 0 });
+  return c.json({ ok: true });
+});
+
+app.get('/api/posts', async (c) => {
+  try {
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    const ids = new Set<string>();
+    for (const entry of snapshot.entries) {
+      const flat = /^content\/posts\/([^/]+)\.md$/.exec(entry.path);
+      const folder = /^content\/posts\/([^/]+)\/index\.md$/.exec(entry.path);
+      if (flat) ids.add(flat[1]);
+      if (folder) ids.add(folder[1]);
+    }
+    const posts = await Promise.all([...ids].map(async (id): Promise<PostListItem | null> => {
+      try {
+        const post = await readPost(gh, snapshot, id);
+        return {
+          id,
+          title: post.file.title,
+          pubDate: post.file.pubDate,
+          draft: post.file.draft,
+          tags: post.file.tags,
+          updatedDate: post.file.updatedDate,
+        };
+      } catch {
+        return null;
+      }
+    }));
+    return c.json(posts.filter((post): post is PostListItem => post !== null)
+      .sort((a, b) => String(b.pubDate).localeCompare(String(a.pubDate))));
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Não foi possível listar os posts.' }, 502);
+  }
+});
+
+app.get('/api/post/:id', async (c) => {
+  try {
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    return c.json(await readPost(gh, snapshot, c.req.param('id')));
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Post não encontrado.' }, 404);
+  }
+});
+
+app.get('/api/post-banner', async (c) => {
+  try {
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    const postFile = postPath(snapshot, c.req.query('post') ?? '');
+    const folder = postFile.endsWith('/index.md') ? postFile.slice(0, -'index.md'.length).replace(/\/$/, '') : 'content/posts';
+    for (const name of ['banner.webp', 'banner.png', 'banner.jpg', 'banner.jpeg']) {
+      const file = await gh.readFile(folder + '/' + name, snapshot);
+      if (file) return new Response(new Uint8Array(file.bytes), {
+        headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Writer-Banner': name },
+      });
+    }
+    return c.json({ error: 'Este post não possui banner.' }, 404);
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Banner não encontrado.' }, 404);
+  }
+});
+
+app.get('/api/post-image', async (c) => {
+  try {
+    const postId = c.req.query('post') ?? '';
+    const name = safeImageName(c.req.query('name') ?? '');
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    const postFile = postPath(snapshot, postId);
+    const folder = postFile.endsWith('/index.md') ? postFile.slice(0, -'index.md'.length).replace(/\/$/, '') : 'content/posts';
+    const file = await gh.readFile(folder + '/' + name, snapshot);
+    if (!file) return c.json({ error: 'Imagem não encontrada.' }, 404);
+    return new Response(new Uint8Array(file.bytes), {
+      headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' },
+    });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Imagem não encontrada.' }, 404);
+  }
+});
+
+app.get('/api/projects', async (c) => {
+  try {
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    const ids = new Set<string>();
+    for (const entry of snapshot.entries) {
+      const match = /^content\/projects\/([^/]+)\/project\.md$/.exec(entry.path);
+      if (match) ids.add(match[1]);
+    }
+    const projects = await Promise.all([...ids].map(async (id): Promise<ProjectListItem | null> => {
+      const path = 'content/projects/' + id + '/project.md';
+      const file = await gh.readFile(path, snapshot);
+      if (!file) return null;
+      const parsed = parseMarkdown(file.text);
+      const meta = projectMeta(parsed.data, id);
+      return {
+        id,
+        title: meta.title,
+        type: meta.type,
+        description: meta.description,
+        published: meta.published,
+        ...(meta.cover ? { cover: meta.cover } : {}),
+        documents: await readProjectDocuments(gh, snapshot, id),
+      };
+    }));
+    return c.json(projects.filter((item): item is ProjectListItem => item !== null)
+      .sort((a, b) => Number(b.published) - Number(a.published) || a.title.localeCompare(b.title, 'pt-BR')));
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Não foi possível listar projetos.' }, 502);
+  }
+});
+
+app.get('/api/project/:id', async (c) => {
+  try {
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    return c.json(await readProject(gh, snapshot, c.req.param('id')));
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Projeto não encontrado.' }, 404);
+  }
+});
+
+app.get('/api/project-document', async (c) => {
+  try {
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    return c.json(await readProjectDocument(
+      gh,
+      snapshot,
+      c.req.query('project') ?? '',
+      c.req.query('kind') ?? 'document',
+      c.req.query('id') ?? 'document',
+    ));
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Documento não encontrado.' }, 404);
+  }
+});
+
+app.get('/api/project-image', async (c) => {
+  try {
+    const projectId = safeProjectId(c.req.query('project') ?? '');
+    const name = safeImageName(c.req.query('name') ?? '');
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    projectPath(snapshot, projectId);
+    const file = await gh.readFile('content/projects/' + projectId + '/' + name, snapshot);
+    if (!file) return c.json({ error: 'Imagem não encontrada.' }, 404);
+    return new Response(new Uint8Array(file.bytes), {
+      headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' },
+    });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Imagem não encontrada.' }, 404);
+  }
+});
+
+app.get('/api/project-document/image-file', async (c) => {
+  try {
+    const projectId = c.req.query('project') ?? '';
+    const kind = c.req.query('kind') ?? '';
+    const id = c.req.query('id') ?? '';
+    const name = safeImageName(c.req.query('name') ?? '');
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    const path = documentPath(snapshot, projectId, kind, id);
+    const file = await gh.readFile(path.slice(0, path.lastIndexOf('/') + 1) + name, snapshot);
+    if (!file) return c.json({ error: 'Imagem não encontrada.' }, 404);
+    return new Response(new Uint8Array(file.bytes), {
+      headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' },
+    });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Imagem não encontrada.' }, 404);
+  }
+});
+
+app.get('/api/git/status', async (c) => {
+  try {
+    const snapshot = await provider().getSnapshot();
+    const commit = snapshot.commit as { commit?: { author?: { date?: string }; message?: string } };
+    return c.json({
+      branch: provider().config.branch,
+      dirty: [],
+      behind: 0,
+      ahead: 0,
+      lastCommit: {
+        hash: snapshot.refSha.slice(0, 7),
+        date: commit.commit?.author?.date ?? '',
+        subject: (commit.commit?.message ?? '').split('\n')[0],
+      },
+    });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Não foi possível ler o estado remoto.' }, 502);
+  }
+});
+
+app.post('/api/git/check', async (c) => {
+  try {
+    await provider().getSnapshot();
+    return c.json({ ok: true });
+  } catch (error) {
+    return c.json({ ok: false, error: error instanceof Error ? error.message : 'GitHub indisponível.' }, 502);
+  }
+});
+
+app.post('/api/sync', async (c) => {
+  try {
+    const payload = await c.req.json() as { operations?: Array<Record<string, unknown>>; message?: string };
+    if (!Array.isArray(payload.operations) || payload.operations.length === 0) {
+      return c.json({ error: 'Não há operações pendentes para sincronizar.' }, 400);
+    }
+    const gh = provider();
+    const snapshot = await gh.getSnapshot();
+    const writes = [];
+    let totalBytes = 0;
+
+    for (const operation of payload.operations) {
+      if (operation.type !== 'update') return c.json({ error: 'Esta versão cloud sincroniza atualizações de documentos existentes; criação e exclusão ainda não estão habilitadas.' }, 422);
+      const path = validateRepositoryPath(String(operation.path ?? ''));
+      const baseSha = typeof operation.baseSha === 'string' ? operation.baseSha : null;
+      const existing = await gh.readFile(path, snapshot);
+      if (!existing || !baseSha) return c.json({ error: 'O documento base não foi encontrado no repositório remoto.' }, 409);
+      if (existing.sha !== baseSha) return c.json({ error: 'O documento mudou remotamente. Atualize e resolva o conflito antes de sincronizar.' }, 409);
+
+      const body = operation.body && typeof operation.body === 'object'
+        ? operation.body as Record<string, unknown>
+        : {};
+      const content = operationMarkdown(body, existing.text);
+      totalBytes += Buffer.byteLength(content, 'utf8');
+      if (totalBytes > 3 * 1024 * 1024) return c.json({ error: 'O lote excede 3 MB. Divida a sincronização em lotes menores.' }, 413);
+      writes.push({
+        id: String(operation.id ?? ''),
+        path,
+        baseSha,
+        action: 'put' as const,
+        content,
+        encoding: 'utf-8' as const,
+      });
+    }
+
+    const result = await gh.writeOperations(
+      writes,
+      typeof payload.message === 'string' ? payload.message : 'Writer: sincronização manual',
+    );
+    return c.json({ ok: true, ...result });
+  } catch (error) {
+    const status = error instanceof GitHubApiError ? error.status : 502;
+    return c.json({ error: error instanceof Error ? error.message : 'Falha ao sincronizar com o GitHub.' }, status);
+  }
+});
+
+app.post('/api/git/commit', (c) => c.json({
+  error: 'No modo cloud, o commit acontece exclusivamente em /api/sync após a comparação das versões remotas.',
+}, 409));
+
+app.post('/api/git/push', (c) => c.json({
+  error: 'No modo cloud, o envio acontece exclusivamente em /api/sync após a comparação das versões remotas.',
+}, 409));
+
+app.post('/api/workspace', (c) => c.json({ error: 'O workspace local não pode ser alterado no modo cloud.' }, 403));
+
+app.notFound((c) => c.json({ error: 'Rota do Writer cloud não encontrada.' }, 404));
+app.onError((error, c) => {
+  console.error('[writer-cloud]', error);
+  return c.json({ error: 'O servidor cloud encontrou um erro ao processar a solicitação.' }, 500);
+});
+
+export default app;
