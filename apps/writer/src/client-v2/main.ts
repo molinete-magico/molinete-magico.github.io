@@ -2340,8 +2340,8 @@ async function uploadBanner(event: Event) {
   try {
     const prepared = await prepareImageForUpload(file);
     if (backendMode === 'cloud') {
-      const extension = prepared.name.match(/\\.[^.]+$/)?.[0] ?? '.webp';
-      const name = 'banner' + extension.toLowerCase();
+      const extension = prepared.name.match(/\.[^.]+$/)?.[0] ?? '.webp';
+    const name = (backendMode === 'cloud' ? 'banner-' + Date.now() : 'banner') + extension.toLowerCase();
       const folder = state.currentPost.path.endsWith('/index.md') ? 'content/posts/' + state.currentPost.id : 'content/posts';
       await queueCloudAsset(folder + '/' + name, new File([prepared], name, { type: prepared.type }));
     } else {
@@ -2361,7 +2361,7 @@ async function uploadProjectCover(event: Event) {
   const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file || !state.currentProject) return;
   try {
     const prepared = await prepareImageForUpload(file);
-    const extension = prepared.name.match(/\\.[^.]+$/)?.[0] ?? '.webp';
+    const extension = prepared.name.match(/\.[^.]+$/)?.[0] ?? '.webp';
     const name = 'banner' + extension.toLowerCase();
     let cover: string;
     if (backendMode === 'cloud') {
