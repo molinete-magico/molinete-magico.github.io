@@ -297,8 +297,7 @@ async function queueCloudTrash(
       throw new Error('Não há uma versão remota verificável para este documento. Atualize a biblioteca e tente novamente.');
     }
     const restoreBody = {
-      ...resource.restoreBody,
-      ...(snapshot.file && typeof snapshot.file === 'object' ? { file: snapshot.file } : {}),
+      ...resource.restoreBody,      ...(snapshot.file && typeof snapshot.file === 'object' ? { file: snapshot.file } : {}),
       ...(typeof snapshot.body === 'string' ? { body: snapshot.body } : {}),
     };
     files.push({
@@ -597,8 +596,7 @@ async function resolveOfflineConflict(
     if (!response.ok) {
       status('Não foi possível consultar a versão remota para resolver o conflito.', 'error');
       return;
-    }
-    remote = await response.json() as Record<string, unknown>;
+    }    remote = await response.json() as Record<string, unknown>;
   }
 
   if (choice === 'local') {
@@ -627,6 +625,24 @@ async function resolveOfflineConflict(
   await renderOfflineConflicts();
 }
 
+function normalizeCloudOperation(operation: OfflineSaveOperation): boolean {
+  const rawType = String((operation as unknown as { type?: unknown }).type ?? '').toLowerCase();
+  if (['create', 'update', 'delete', 'asset'].includes(rawType)) return true;
+  const body = operation.body && typeof operation.body === 'object' ? operation.body : {};
+  const route = String(operation.url ?? '');
+  let inferred: OfflineSaveOperation['type'] | null = null;
+  // IndexedDB survives deployments: adapt known records from earlier Writer V2 builds.
+  if ((route === '/api/asset' || route.startsWith('/api/asset?') || operation.targetUrl.startsWith('/api/asset?')) && typeof body.content === 'string') inferred = 'asset';
+  else if (operation.trashId || ['remove', 'trash', 'delete-file', 'delete_file'].includes(rawType)) inferred = 'delete';
+  else if (['restore', 'restore-file', 'restore_file', 'insert', 'new', 'create-file', 'create_file'].includes(rawType)) inferred = operation.baseSha ? 'update' : 'create';
+  else if (['save', 'publish', 'write', 'upsert', 'mutation', 'update-file', 'update_file'].includes(rawType) ||
+    ['/api/post/save', '/api/project/save', '/api/project-document/save'].includes(route)) inferred = operation.baseSha ? 'update' : 'create';
+  if (!inferred) return false;
+  operation.type = inferred;
+  operation.updatedAt = Date.now();
+  return true;
+}
+
 async function synchronizeCloudOperations(
   operations: OfflineSaveOperation[],
   report: (message: string, mode?: 'ok' | 'warn' | 'error') => void,
@@ -635,7 +651,28 @@ async function synchronizeCloudOperations(
   const alreadyAbsent: OfflineSaveOperation[] = [];
   const blockedTrashIds = new Set<string>();
   let failures = 0;
+  let migratedOperations = 0;
+  let unsupportedOperations = 0;
   let conflicts = operations.filter((operation) => operation.state === 'conflict').length;
+  const supportedOperations: OfflineSaveOperation[] = [];
+  for (const operation of operations) {
+    const previousType = String((operation as unknown as { type?: unknown }).type ?? '');
+    if (!normalizeCloudOperation(operation)) {
+      operation.state = 'failed';
+      operation.error = 'Operação antiga não identificada com segurança. O registro foi preservado neste dispositivo.';
+      operation.updatedAt = Date.now();
+      await writeRecord('operations', operation);
+      unsupportedOperations += 1;
+      failures += 1;
+      continue;
+    }
+    if (operation.type !== previousType) {
+      await writeRecord('operations', operation);
+      migratedOperations += 1;
+    }
+    supportedOperations.push(operation);
+  }
+  operations = supportedOperations;
   for (const operation of operations) {
     if (operation.state === 'conflict' && operation.trashId) blockedTrashIds.add(operation.trashId);
   }
@@ -718,7 +755,7 @@ async function synchronizeCloudOperations(
       conflicts
         ? conflicts + ' conflito(s) preservado(s)' + (failures ? '; ' + failures + ' falha(s) de consulta.' : '.')
         : 'Nenhuma atualização pronta para sincronizar. ' + failures + ' operação(ões) continuam na fila.',
-      conflicts ? 'warn' : 'error',
+      conflicts || unsupportedOperations ? 'warn' : 'error',
     );
     return;
   }
@@ -820,7 +857,12 @@ async function synchronizeCloudOperations(
     : syncedAssets
       ? syncedDocuments + ' documento(s) e ' + syncedAssets + ' arquivo(s) sincronizado(s) no GitHub.'
       : syncedDocuments + ' documento(s) sincronizado(s) no GitHub.';
-  report(summary + ' Commit ' + String(result.commitSha ?? '').slice(0, 7) + '.', 'ok');
+  report(
+    summary + ' Commit ' + String(result.commitSha ?? '').slice(0, 7) + '.' +
+      (migratedOperations ? ' ' + migratedOperations + ' operação(ões) antigas adaptadas.' : '') +
+      (unsupportedOperations ? ' ' + unsupportedOperations + ' operação(ões) antigas preservadas para revisão.' : ''),
+    unsupportedOperations ? 'warn' : 'ok',
+  );
 }
 
 async function synchronizeOfflineChanges(): Promise<void> {
@@ -897,8 +939,7 @@ async function synchronizeOfflineChanges(): Promise<void> {
       const saved = await saveResponse.json();
       operation.state = 'applied';
       operation.error = undefined;
-      operation.updatedAt = Date.now();
-      await writeRecord('operations', operation);
+      operation.updatedAt = Date.now();      await writeRecord('operations', operation);
       await cacheApiResponse(operation.targetUrl, saved);
     } catch (error) {
       operation.state = 'failed';
@@ -1197,8 +1238,7 @@ async function restoreRecoveryIfMatches() {
       }
       state.editor?.setMarkdown(recovery.body ?? '');
       markDirty();
-    } else storageRemove('writer-v2-recovery');
-  } catch { storageRemove('writer-v2-recovery'); }
+    } else storageRemove('writer-v2-recovery');  } catch { storageRemove('writer-v2-recovery'); }
 }
 function clearRecovery() {
   if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
@@ -1497,15 +1537,16 @@ function renderWorkspace() {
   renderDocumentTree();
   renderHeadingOutline(); updateWritingStats();
 
-  if (backendMode === 'cloud') {
-    // Binary assets are queued locally and published only by manual sync.
+  if (backendMode === 'cloud') {    // Binary assets are queued locally and published only by manual sync.
     // Protection changes still require the local backend.
     $('#remove-post-banner')?.remove();
     $('#remove-project-banner')?.remove();
     $('#toggle-project-protection')?.remove();
     $('#toggle-document-protection')?.remove();
     const publishButton = $('#publish-document');
-    if (publishButton) publishButton.textContent = 'Preparar sincronização';
+    if (publishButton) publishButton.textContent = state.kind === 'post'
+      ? 'Publicar e sincronizar'
+      : 'Sincronizar com GitHub';
   }
 
   status('Documento aberto');
@@ -1797,8 +1838,7 @@ async function handleTreeClick(event: Event) {
   } else if (docButton) {
     if (!confirmLeave()) return;
     await openProjectDocument(state.currentProject!.id, docButton.dataset.docKind as ProjectDocumentKind, docButton.dataset.docId!);
-  }
-}
+  }}
 async function handleDocumentAction(event: Event) {
   const target = event.target as HTMLElement;
   const deleteButton = target.closest<HTMLButtonElement>('[data-delete-document]');
@@ -2081,7 +2121,7 @@ async function publishCurrent() {
       }
     }
     if (!(await saveCurrent())) return;
-    status('Alterações pendentes de sincronização. Use Configurações → Sincronizar pendências offline para enviar ao GitHub e iniciar a publicação.', 'warn');
+    await synchronizeOfflineChanges();
     return;
   }
 
@@ -2097,8 +2137,7 @@ async function publishCurrent() {
       state.dirty = false;
       clearRecovery();
     } else {
-      const label = state.kind === 'project' ? 'project: ' + activeTitle() : 'project document: ' + activeTitle();
-      await api('POST', '/api/git/commit', { message: label });
+      const label = state.kind === 'project' ? 'project: ' + activeTitle() : 'project document: ' + activeTitle();      await api('POST', '/api/git/commit', { message: label });
       await api('POST', '/api/git/push');
     }
     await loadCatalog(); await loadGitStatus(); status('Publicação concluída');
@@ -2397,8 +2436,7 @@ async function uploadProjectCover(event: Event) {
 async function duplicateCurrentPost() {
   if (backendMode === 'cloud') { status('A duplicação ainda não está habilitada no modo cloud.', 'warn'); return; }
   if (!state.currentPost || !confirmLeave()) return;
-  try { const post = await api<Post>('POST', '/api/post/duplicate', { id: state.currentPost.id }); await loadCatalog(); await openPost(post.id); }
-  catch (err) { status(formatError(err), 'error'); }
+  try { const post = await api<Post>('POST', '/api/post/duplicate', { id: state.currentPost.id }); await loadCatalog(); await openPost(post.id); }  catch (err) { status(formatError(err), 'error'); }
 }
 async function deleteCurrentPost() {
   if (!state.currentPost || (state.dirty && !confirmLeave())) return;
@@ -2697,8 +2735,7 @@ function showPostMenu(id: string) {
     );
   }
   showActionMenu('Ações do post', actions);
-}
-function showProjectMenu(id: string) {
+}function showProjectMenu(id: string) {
   const actions: Array<{ label: string; danger?: boolean; run: () => void | Promise<void> }> = [
     { label: 'Abrir projeto', run: async () => { if (confirmLeave()) await openProject(id); } },
     { label: 'Salvar textos do projeto offline', run: async () => { await saveProjectTextsOffline(id); } },
@@ -2815,7 +2852,7 @@ async function refreshCloudOfflineSelections(): Promise<void> {
 
 function showSettings() {
   const root = $('#dialog-root')!;
-  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>' + (backendMode === 'cloud' ? 'Writer conectado ao GitHub. Edite documentos baixados e sincronize suas alterações manualmente.' : 'Estas ações operam no repositório local configurado para o Writer.') + '</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><section class="offline-storage-panel"><h3>Armazenamento offline</h3><p id="offline-storage-usage">Calculando uso...</p><p id="offline-storage-persistence">Consultando persistência...</p><p id="offline-storage-selections">Carregando conteúdos salvos...</p><button type="button" class="button" id="offline-storage-persist">Solicitar armazenamento persistente</button><p class="field-hint">O navegador pode remover dados do site quando o armazenamento não é persistente. Conteúdos salvos pelo Writer não substituem o backup oficial no GitHub.</p></section><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="sync-offline">Sincronizar pendências offline</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><div id="offline-conflicts"></div><section class="offline-storage-panel"><h3>Lixeira</h3><p>As exclusões são aplicadas ao GitHub somente durante a sincronização manual. Itens sincronizados ficam recuperáveis por 30 dias.</p><div id="offline-trash-items"></div></section><p id="settings-status" role="status"></p></section></div>';
+  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>' + (backendMode === 'cloud' ? 'Writer conectado ao GitHub. Edite documentos baixados e sincronize suas alterações manualmente.' : 'Estas ações operam no repositório local configurado para o Writer.') + '</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><section class="offline-storage-panel"><h3>Armazenamento offline</h3><p id="offline-storage-usage">Calculando uso...</p><p id="offline-storage-persistence">Consultando persistência...</p><p id="offline-storage-selections">Carregando conteúdos salvos...</p><button type="button" class="button" id="offline-storage-persist">Solicitar armazenamento persistente</button><p class="field-hint">O navegador pode remover dados do site quando o armazenamento não é persistente. Conteúdos salvos pelo Writer não substituem o backup oficial no GitHub.</p></section><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="sync-offline">Sincronizar com GitHub</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><div id="offline-conflicts"></div><section class="offline-storage-panel"><h3>Lixeira</h3><p>As exclusões são aplicadas ao GitHub somente durante a sincronização manual. Itens sincronizados ficam recuperáveis por 30 dias.</p><div id="offline-trash-items"></div></section><p id="settings-status" role="status"></p></section></div>';
   $('#close-settings')!.addEventListener('click', () => root.replaceChildren());
   if (backendMode === 'cloud') {
     $('#workspace-path')?.closest('label')?.remove();
