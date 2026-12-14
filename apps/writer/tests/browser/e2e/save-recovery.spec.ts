@@ -25,11 +25,36 @@ test('recovers unsaved edits after reload and reopening the same post', async ({
   await openTestPost(page);
   await placeCaretAtEnd(page);
   await page.keyboard.type(' recuperação local');
-  await page.waitForFunction(() => {
+  await page.waitForFunction(async () => {
     const raw = localStorage.getItem('writer-v2-recovery');
-    return Boolean(raw && JSON.parse(raw).body?.includes('recuperação local'));
-  }, { timeout: 5000 });
+    if (!raw || !JSON.parse(raw).body?.includes('recuperação local')) return false;
+    return await new Promise<boolean>((resolve) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onerror = () => resolve(false);
+      request.onsuccess = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains('recovery')) {
+          database.close();
+          resolve(false);
+          return;
+        }
+        const transaction = database.transaction('recovery', 'readonly');
+        const get = transaction.objectStore('recovery').get('active');
+        get.onsuccess = () => {
+          const value = get.result?.value as { body?: string } | undefined;
+          database.close();
+          resolve(Boolean(value?.body?.includes('recuperação local')));
+        };
+        get.onerror = () => {
+          database.close();
+          resolve(false);
+        };
+      };
+    });
+  }, { timeout: 10_000 });
 
+  // Remove a cópia legada: a restauração seguinte precisa vir do IndexedDB.
+  await page.evaluate(() => localStorage.removeItem('writer-v2-recovery'));
   await page.reload();
   await expect(page.locator('[data-kind="post"][data-id="e2e-post"]')).toBeVisible();
   await page.locator('[data-kind="post"][data-id="e2e-post"]').click();
@@ -119,4 +144,39 @@ test('selection toolbar appears for selected text and formats it as Markdown', a
   await expect(toolbar).toBeVisible();
   await toolbar.getByRole('button', { name: 'Negrito' }).click();
   await expect(canvas.locator('b, strong')).toHaveText('selected');
+});
+
+
+test('PWA caches the Writer V2 shell and reopens the library without a network connection', async ({ page }) => {
+  await page.goto('/v2');
+  await expect(page.locator('#v2-main')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
+
+  const pwa = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const manifest = await fetch('/writer.webmanifest').then((response) => response.json());
+    const keys = await caches.keys();
+    const cache = await caches.open('writer-v2-shell-v1');
+    const cachedShell = await Promise.all(
+      ['/v2', '/v2/client.js', '/v2/client.css'].map(async (url) => Boolean(await cache.match(url))),
+    );
+    return {
+      active: Boolean(registration.active),
+      manifestStart: manifest.start_url,
+      manifestDisplay: manifest.display,
+      cacheExists: keys.includes('writer-v2-shell-v1'),
+      cachedShell,
+    };
+  });
+
+  expect(pwa.active).toBe(true);
+  expect(pwa.manifestStart).toBe('/v2');
+  expect(pwa.manifestDisplay).toBe('standalone');
+  expect(pwa.cacheExists).toBe(true);
+  expect(pwa.cachedShell.every(Boolean)).toBe(true);
+
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.locator('#v2-main')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
 });
