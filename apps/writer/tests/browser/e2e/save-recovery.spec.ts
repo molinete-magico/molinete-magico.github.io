@@ -694,6 +694,9 @@ test('cloud trash sync is manual and a synced post can be restored through a sec
   expect((queuedRestore[0] as { type: string }).type).toBe('create');
 
   await page.locator('#sync-offline').click();
+  // The previous successful sync leaves the same status text in place while
+  // loadBackendMode() runs; wait for the second network request, not stale UI.
+  await expect.poll(() => sentOperations.length, { timeout: 10_000 }).toBe(2);
   await expect(page.locator('#settings-status')).toContainText('1 documento(s) sincronizado(s) no GitHub', { timeout: 10_000 });
   expect(sentOperations).toHaveLength(2);
   expect(sentOperations[1].type).toBe('create');
