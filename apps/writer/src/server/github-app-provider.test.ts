@@ -4,7 +4,10 @@ import { validateRepositoryPath } from './github-app-provider.ts';
 
 test('GitHub provider accepts only content and public download paths', () => {
   assert.equal(validateRepositoryPath('content/posts/example/index.md'), 'content/posts/example/index.md');
+  assert.equal(validateRepositoryPath('content/posts/example/banner-1730000000000.webp'), 'content/posts/example/banner-1730000000000.webp');
+  assert.equal(validateRepositoryPath('content/posts/banner-1730000000000.webp'), 'content/posts/banner-1730000000000.webp');
   assert.equal(validateRepositoryPath('content/projects/sum/chapters/regra.md'), 'content/projects/sum/chapters/regra.md');
+  assert.equal(validateRepositoryPath('apps/blog/public/projects/sum/banner-1730000000000.webp'), 'apps/blog/public/projects/sum/banner-1730000000000.webp');
   assert.equal(validateRepositoryPath('apps/blog/public/downloads/manual.html'), 'apps/blog/public/downloads/manual.html');
 });
 
