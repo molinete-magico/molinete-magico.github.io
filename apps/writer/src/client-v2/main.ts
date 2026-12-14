@@ -297,7 +297,8 @@ async function queueCloudTrash(
       throw new Error('Não há uma versão remota verificável para este documento. Atualize a biblioteca e tente novamente.');
     }
     const restoreBody = {
-      ...resource.restoreBody,      ...(snapshot.file && typeof snapshot.file === 'object' ? { file: snapshot.file } : {}),
+      ...resource.restoreBody,
+      ...(snapshot.file && typeof snapshot.file === 'object' ? { file: snapshot.file } : {}),
       ...(typeof snapshot.body === 'string' ? { body: snapshot.body } : {}),
     };
     files.push({
@@ -596,7 +597,8 @@ async function resolveOfflineConflict(
     if (!response.ok) {
       status('Não foi possível consultar a versão remota para resolver o conflito.', 'error');
       return;
-    }    remote = await response.json() as Record<string, unknown>;
+    }
+    remote = await response.json() as Record<string, unknown>;
   }
 
   if (choice === 'local') {
@@ -939,7 +941,8 @@ async function synchronizeOfflineChanges(): Promise<void> {
       const saved = await saveResponse.json();
       operation.state = 'applied';
       operation.error = undefined;
-      operation.updatedAt = Date.now();      await writeRecord('operations', operation);
+      operation.updatedAt = Date.now();
+      await writeRecord('operations', operation);
       await cacheApiResponse(operation.targetUrl, saved);
     } catch (error) {
       operation.state = 'failed';
@@ -1238,7 +1241,8 @@ async function restoreRecoveryIfMatches() {
       }
       state.editor?.setMarkdown(recovery.body ?? '');
       markDirty();
-    } else storageRemove('writer-v2-recovery');  } catch { storageRemove('writer-v2-recovery'); }
+    } else storageRemove('writer-v2-recovery');
+  } catch { storageRemove('writer-v2-recovery'); }
 }
 function clearRecovery() {
   if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
@@ -1537,7 +1541,8 @@ function renderWorkspace() {
   renderDocumentTree();
   renderHeadingOutline(); updateWritingStats();
 
-  if (backendMode === 'cloud') {    // Binary assets are queued locally and published only by manual sync.
+  if (backendMode === 'cloud') {
+    // Binary assets are queued locally and published only by manual sync.
     // Protection changes still require the local backend.
     $('#remove-post-banner')?.remove();
     $('#remove-project-banner')?.remove();
@@ -1838,7 +1843,8 @@ async function handleTreeClick(event: Event) {
   } else if (docButton) {
     if (!confirmLeave()) return;
     await openProjectDocument(state.currentProject!.id, docButton.dataset.docKind as ProjectDocumentKind, docButton.dataset.docId!);
-  }}
+  }
+}
 async function handleDocumentAction(event: Event) {
   const target = event.target as HTMLElement;
   const deleteButton = target.closest<HTMLButtonElement>('[data-delete-document]');
@@ -2137,7 +2143,8 @@ async function publishCurrent() {
       state.dirty = false;
       clearRecovery();
     } else {
-      const label = state.kind === 'project' ? 'project: ' + activeTitle() : 'project document: ' + activeTitle();      await api('POST', '/api/git/commit', { message: label });
+      const label = state.kind === 'project' ? 'project: ' + activeTitle() : 'project document: ' + activeTitle();
+      await api('POST', '/api/git/commit', { message: label });
       await api('POST', '/api/git/push');
     }
     await loadCatalog(); await loadGitStatus(); status('Publicação concluída');
@@ -2436,7 +2443,8 @@ async function uploadProjectCover(event: Event) {
 async function duplicateCurrentPost() {
   if (backendMode === 'cloud') { status('A duplicação ainda não está habilitada no modo cloud.', 'warn'); return; }
   if (!state.currentPost || !confirmLeave()) return;
-  try { const post = await api<Post>('POST', '/api/post/duplicate', { id: state.currentPost.id }); await loadCatalog(); await openPost(post.id); }  catch (err) { status(formatError(err), 'error'); }
+  try { const post = await api<Post>('POST', '/api/post/duplicate', { id: state.currentPost.id }); await loadCatalog(); await openPost(post.id); }
+  catch (err) { status(formatError(err), 'error'); }
 }
 async function deleteCurrentPost() {
   if (!state.currentPost || (state.dirty && !confirmLeave())) return;
@@ -2735,7 +2743,8 @@ function showPostMenu(id: string) {
     );
   }
   showActionMenu('Ações do post', actions);
-}function showProjectMenu(id: string) {
+}
+function showProjectMenu(id: string) {
   const actions: Array<{ label: string; danger?: boolean; run: () => void | Promise<void> }> = [
     { label: 'Abrir projeto', run: async () => { if (confirmLeave()) await openProject(id); } },
     { label: 'Salvar textos do projeto offline', run: async () => { await saveProjectTextsOffline(id); } },
