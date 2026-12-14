@@ -196,6 +196,50 @@ test('saves an opened post offline and manually syncs it without losing the queu
 });
 
 
+test('preserves a concurrent remote edit as a conflict until the user chooses a version', async ({ page }) => {
+  page.on('dialog', (dialog) => dialog.accept());
+  await openTestPost(page);
+  await page.context().setOffline(true);
+  await placeCaretAtEnd(page);
+  await page.keyboard.type(' alteração local');
+  await page.locator('#save-document').click();
+  await expect(page.locator('#status-line')).toContainText('pendente de sincronização');
+
+  await page.context().setOffline(false);
+  await page.route('**/api/post/e2e-post', async (route) => {
+    const response = await route.fetch();
+    const remote = await response.json() as { body: string };
+    remote.body = 'Alteração remota concorrente.';
+    await route.fulfill({ response, json: remote });
+  });
+
+  await page.locator('#settings-toggle').click();
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#settings-status')).toContainText('1 conflito(s) preservado(s)', { timeout: 10_000 });
+  await expect(page.locator('#offline-conflicts')).toContainText('Alteração remota concorrente.');
+  await expect(page.locator('#offline-conflicts')).toContainText('alteração local');
+
+  await page.locator('[data-conflict-choice="local"]').click();
+  const queued = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<Array<{state:string; base:{body:string}}>>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result as Array<{state:string; base:{body:string}}>);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(queued).toHaveLength(1);
+  expect(queued[0].state).toBe('pending');
+  expect(queued[0].base.body).toBe('Alteração remota concorrente.');
+});
+
+
 test('PWA caches the Writer V2 shell and reopens the library without a network connection', async ({ page }) => {
   await page.goto('/v2');
   await expect(page.locator('#v2-main')).toBeVisible();

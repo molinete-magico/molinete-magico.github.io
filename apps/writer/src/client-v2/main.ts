@@ -94,6 +94,7 @@ interface OfflineSaveOperation {
   createdAt: number;
   updatedAt: number;
   error?: string;
+  remoteSnapshot?: Record<string, unknown>;
 }
 
 function offlineSaveTarget(url: string, payload: Record<string, unknown>): string | null {
@@ -154,6 +155,8 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
     state: existing?.state === 'conflict' ? 'conflict' : 'pending',
     createdAt: existing?.createdAt ?? Date.now(),
     updatedAt: Date.now(),
+    ...(existing?.remoteSnapshot ? { remoteSnapshot: existing.remoteSnapshot } : {}),
+    ...(existing?.error ? { error: existing.error } : {}),
   };
 
   await writeOfflineMutationAndDocument(
@@ -168,6 +171,82 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
 function sameRemoteDocument(remote: Record<string, unknown>, base: Record<string, unknown>): boolean {
   return String(remote.body ?? '') === String(base.body ?? '') &&
     JSON.stringify(remote.file ?? {}) === JSON.stringify(base.file ?? {});
+}
+
+async function renderOfflineConflicts(): Promise<void> {
+  const target = $('#offline-conflicts');
+  if (!target) return;
+  const operations = await listRecords<OfflineSaveOperation>('operations').catch(() => []);
+  const conflicts = operations.filter((operation) => operation.state === 'conflict');
+  if (!conflicts.length) {
+    target.innerHTML = '';
+    return;
+  }
+
+  target.innerHTML = '<section class="offline-conflicts-section"><h3>Conflitos que precisam de decisão</h3>' +
+    conflicts.map((operation) => {
+      const localBody = String(operation.body.body ?? '');
+      const remoteBody = String(operation.remoteSnapshot?.body ?? '(Versão remota indisponível)');
+      const title = String((operation.body.file as Record<string, unknown> | undefined)?.title ??
+        operation.body.id ?? operation.targetUrl);
+      return '<article class="offline-conflict-card">' +
+        '<div class="offline-conflict-heading"><strong>' + esc(title) + '</strong>' +
+        '<span>' + esc(operation.error ?? 'As versões divergiram.') + '</span></div>' +
+        '<details><summary>Comparar texto local e remoto</summary>' +
+        '<div class="offline-conflict-compare"><div><label>VERSÃO LOCAL</label><pre>' + esc(localBody) + '</pre></div>' +
+        '<div><label>VERSÃO REMOTA</label><pre>' + esc(remoteBody) + '</pre></div></div>' +
+        '<p>Para mesclar manualmente, ajuste o documento no editor e depois escolha “Manter local”.</p></details>' +
+        '<div class="offline-conflict-actions"><button class="button" type="button" data-conflict-choice="local" data-operation-id="' + esc(operation.id) + '">Manter local</button>' +
+        '<button class="button" type="button" data-conflict-choice="remote" data-operation-id="' + esc(operation.id) + '">Usar remota</button></div>' +
+        '</article>';
+    }).join('') + '</section>';
+
+  target.querySelectorAll<HTMLButtonElement>('[data-conflict-choice]').forEach((button) => {
+    button.addEventListener('click', () => {
+      void resolveOfflineConflict(
+        button.dataset.operationId!,
+        button.dataset.conflictChoice as 'local' | 'remote',
+      );
+    });
+  });
+}
+
+async function resolveOfflineConflict(
+  id: string,
+  choice: 'local' | 'remote',
+): Promise<void> {
+  const operation = await readRecord<OfflineSaveOperation>('operations', id);
+  if (!operation || operation.state !== 'conflict') return;
+  if (!window.confirm(
+    choice === 'local'
+      ? 'Manter a versão local? Na próxima sincronização, ela será enviada sobre a versão remota atual.'
+      : 'Usar a versão remota? A cópia local divergente e sua operação pendente serão descartadas.',
+  )) return;
+
+  let remote = operation.remoteSnapshot;
+  if (!remote) {
+    const response = await fetch(operation.targetUrl, { cache: 'no-store' });
+    if (!response.ok) {
+      status('Não foi possível consultar a versão remota para resolver o conflito.', 'error');
+      return;
+    }
+    remote = await response.json() as Record<string, unknown>;
+  }
+
+  if (choice === 'local') {
+    operation.base = remote;
+    operation.state = 'pending';
+    operation.error = undefined;
+    operation.remoteSnapshot = undefined;
+    operation.updatedAt = Date.now();
+    await writeRecord('operations', operation);
+    status('Versão local preservada. Revise o documento e sincronize novamente.', 'warn');
+  } else {
+    await cacheApiResponse(operation.targetUrl, remote);
+    await removeRecord('operations', operation.id);
+    status('Versão remota escolhida. Reabra o documento para carregar a cópia remota.', 'ok');
+  }
+  await renderOfflineConflicts();
 }
 
 async function synchronizeOfflineChanges(): Promise<void> {
@@ -218,6 +297,7 @@ async function synchronizeOfflineChanges(): Promise<void> {
       if (!sameRemoteDocument(remote, operation.base)) {
         operation.state = 'conflict';
         operation.error = 'O documento mudou remotamente desde a última cópia local.';
+        operation.remoteSnapshot = remote;
         operation.updatedAt = Date.now();
         await writeRecord('operations', operation);
         conflicts += 1;
@@ -278,6 +358,7 @@ async function synchronizeOfflineChanges(): Promise<void> {
   } else {
     report(applied.length + ' documento(s) sincronizado(s) e enviados ao GitHub.');
   }
+  await renderOfflineConflicts();
 }
 async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -1439,7 +1520,7 @@ async function loadGitStatus(quiet = false) {
 }
 function showSettings() {
   const root = $('#dialog-root')!;
-  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>Estas ações operam no repositório local configurado para o Writer.</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="sync-offline">Sincronizar pendências offline</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><p id="settings-status" role="status"></p></section></div>';
+  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>Estas ações operam no repositório local configurado para o Writer.</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="sync-offline">Sincronizar pendências offline</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><div id="offline-conflicts"></div><p id="settings-status" role="status"></p></section></div>';
   $('#close-settings')!.addEventListener('click', () => root.replaceChildren());
   const paletteSelect = $('#settings-palette') as HTMLSelectElement | null;
   if (paletteSelect) {
@@ -1459,6 +1540,7 @@ function showSettings() {
     else status(message, 'error');
   });
   $('#sync-offline')!.addEventListener('click', () => void synchronizeOfflineChanges());
+  void renderOfflineConflicts();
   $('#set-workspace')!.addEventListener('click', async () => {
     const path = ($('#workspace-path') as HTMLInputElement).value.trim();
     if (state.dirty && !(await saveCurrent())) return;
