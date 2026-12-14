@@ -336,6 +336,18 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
 });
 
 test('PWA caches the Writer V2 shell and reopens the library without a network connection', async ({ page }) => {
+  let settingsRequests = 0;
+  await page.route('**/api/settings', async (route) => {
+    if (settingsRequests++ === 0) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+      });
+      return;
+    }
+    await route.continue();
+  });
   await page.goto('/v2');
   await expect(page.locator('#v2-main')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
@@ -371,6 +383,7 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   expect(pwa.manifestDisplay).toBe('standalone');
   expect(pwa.cacheExists).toBe(true);
   expect(pwa.cachedShell.every(Boolean)).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem('writer-v2-backend-mode'))).toBe('cloud');
   const offlineSelection = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('writer-v2-local');
@@ -417,4 +430,5 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   await expect(cachedPost).toBeVisible();
   await cachedPost.click();
   await expect(page.locator('.block-editor-canvas')).toContainText('Texto original.');
+  await expect(page.locator('#publish-document')).toHaveText('Preparar sincronização');
 });
