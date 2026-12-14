@@ -5,9 +5,7 @@
   "functions": {
     "index.ts": {
       "maxDuration": 60,
-      "includeFiles": [
-        "public/**/*"
-      ]
+      "includeFiles": "public/**/*"
     }
   },
   "headers": [
