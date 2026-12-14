@@ -599,7 +599,12 @@ app.get('/api/post-banner', async (c) => {
     const snapshot = await gh.getSnapshot();
     const postFile = postPath(snapshot, c.req.query('post') ?? '');
     const folder = postFile.endsWith('/index.md') ? postFile.slice(0, -'index.md'.length).replace(/\/$/, '') : 'content/posts';
-    for (const name of ['banner.webp', 'banner.png', 'banner.jpg', 'banner.jpeg', 'banner.gif', 'banner.avif']) {
+    const fixedNames = ['banner.webp', 'banner.png', 'banner.jpg', 'banner.jpeg', 'banner.gif', 'banner.avif'];
+    const versionedNames = snapshot.entries
+      .map((entry) => entry.path.slice(folder.length + 1))
+      .filter((name) => /^banner-\\d+\\.(?:jpe?g|png|webp|gif|avif)$/i.test(name))
+      .sort((a, b) => b.localeCompare(a));
+    for (const name of [...versionedNames, ...fixedNames]) {
       const file = await gh.readFile(folder + '/' + name, snapshot);
       if (file) return new Response(new Uint8Array(file.bytes), {
         headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Writer-Banner': name },
@@ -782,7 +787,7 @@ app.post('/api/sync', async (c) => {
         : {};
 
       if (operation.type === 'asset') {
-        const isImage = /^(?:content\/posts\/[a-z0-9][a-z0-9-]{0,100}\/[A-Za-z0-9._-]+|content\/projects\/[a-z0-9][a-z0-9-]{0,100}\/(?:[A-Za-z0-9._-]+|(?:chapters|supplements)\/[A-Za-z0-9._-]+)|apps\/blog\/public\/projects\/[a-z0-9][a-z0-9-]{0,100}\/[A-Za-z0-9._-]+)\.(?:jpe?g|png|webp|gif|avif)$/i.test(path);
+        const isImage = /^(?:content\/posts\/(?:[a-z0-9][a-z0-9-]{0,100}\/)?[A-Za-z0-9._-]+|content\/projects\/[a-z0-9][a-z0-9-]{0,100}\/(?:[A-Za-z0-9._-]+|(?:chapters|supplements)\/[A-Za-z0-9._-]+)|apps\/blog\/public\/projects\/[a-z0-9][a-z0-9-]{0,100}\/[A-Za-z0-9._-]+)\.(?:jpe?g|png|webp|gif|avif)$/i.test(path);
         const isDownload = /^apps\/blog\/public\/downloads\/[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/i.test(path);
         const encoded = typeof body.content === 'string' ? body.content : '';
         if ((!isImage && !isDownload) || !encoded || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
