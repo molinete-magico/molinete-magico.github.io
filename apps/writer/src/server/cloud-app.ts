@@ -599,7 +599,7 @@ app.get('/api/post-banner', async (c) => {
     const snapshot = await gh.getSnapshot();
     const postFile = postPath(snapshot, c.req.query('post') ?? '');
     const folder = postFile.endsWith('/index.md') ? postFile.slice(0, -'index.md'.length).replace(/\/$/, '') : 'content/posts';
-    for (const name of ['banner.webp', 'banner.png', 'banner.jpg', 'banner.jpeg']) {
+    for (const name of ['banner.webp', 'banner.png', 'banner.jpg', 'banner.jpeg', 'banner.gif', 'banner.avif']) {
       const file = await gh.readFile(folder + '/' + name, snapshot);
       if (file) return new Response(new Uint8Array(file.bytes), {
         headers: { 'Content-Type': imageMime(name), 'Cache-Control': 'private, max-age=300', 'X-Writer-Banner': name },
