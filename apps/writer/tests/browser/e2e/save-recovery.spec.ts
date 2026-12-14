@@ -147,6 +147,55 @@ test('selection toolbar appears for selected text and formats it as Markdown', a
 });
 
 
+test('saves an opened post offline and manually syncs it without losing the queued edit', async ({ page }) => {
+  await openTestPost(page);
+  await page.context().setOffline(true);
+  await placeCaretAtEnd(page);
+  await page.keyboard.type(' edição offline');
+
+  await page.locator('#save-document').click();
+  await expect(page.locator('#status-line')).toContainText('pendente de sincronização');
+
+  await page.reload();
+  await page.locator('[data-kind="post"][data-id="e2e-post"]').click();
+  await expect(page.locator('.block-editor-canvas')).toContainText('edição offline');
+
+  await page.context().setOffline(false);
+  await page.route('**/api/git/commit', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, subject: 'commit e2e' }),
+  }));
+  await page.route('**/api/git/push', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, output: 'push e2e' }),
+  }));
+
+  await page.locator('#settings-toggle').click();
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#settings-status')).toContainText('1 documento(s) sincronizado(s)', { timeout: 10_000 });
+
+  const saved = await page.request.get('/api/post/e2e-post');
+  expect((await saved.json()).body).toContain('edição offline');
+  const pending = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const items = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return items;
+  });
+  expect(pending).toHaveLength(0);
+});
+
+
 test('PWA caches the Writer V2 shell and reopens the library without a network connection', async ({ page }) => {
   await page.goto('/v2');
   await expect(page.locator('#v2-main')).toBeVisible();

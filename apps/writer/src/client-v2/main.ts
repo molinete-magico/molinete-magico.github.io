@@ -4,7 +4,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Post, PostListItem, PostMeta, Project, ProjectListItem, ProjectDocument, ProjectDocumentKind, ProjectMeta, ProjectDocumentMeta, GitStatus } from '../shared/types';
 import { createDocumentEncryption, decryptDocumentBody, encryptDocumentBody, unlockDocument } from './document-crypto';
-import { clearRecoveryRecord, readRecovery, readRecord, writeRecord, writeRecovery } from './offline-store';
+import { clearRecoveryRecord, listRecords, readRecovery, readRecord, removeRecord, writeOfflineMutationAndDocument, writeRecord, writeRecovery } from './offline-store';
 
 type OpenItem = 'post' | 'project' | ProjectDocumentKind;
 type Palette = 'site' | 'paper' | 'mono' | 'graphite';
@@ -80,6 +80,204 @@ async function cacheApiResponse(url: string, value: unknown): Promise<void> {
   if (!store) return;
   await writeRecord(store, { key: 'api:' + url, value, cachedAt: Date.now() });
 }
+let offlineSaveQueued = false;
+
+interface OfflineSaveOperation {
+  id: string;
+  type: 'update';
+  url: string;
+  targetUrl: string;
+  body: Record<string, unknown>;
+  base: Record<string, unknown>;
+  state: 'pending' | 'applied' | 'conflict' | 'failed';
+  createdAt: number;
+  updatedAt: number;
+  error?: string;
+}
+
+function offlineSaveTarget(url: string, payload: Record<string, unknown>): string | null {
+  if (url === '/api/post/save' && typeof payload.id === 'string') {
+    return '/api/post/' + encodeURIComponent(payload.id);
+  }
+  if (url === '/api/project/save' && typeof payload.id === 'string') {
+    return '/api/project/' + encodeURIComponent(payload.id);
+  }
+  if (
+    url === '/api/project-document/save' &&
+    typeof payload.projectId === 'string' &&
+    typeof payload.kind === 'string' &&
+    typeof payload.id === 'string'
+  ) {
+    const query = new URLSearchParams({
+      project: payload.projectId,
+      kind: payload.kind,
+      id: payload.id,
+    });
+    return '/api/project-document?' + query.toString();
+  }
+  return null;
+}
+
+async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown | null> {
+  if (!rawBody || typeof rawBody !== 'object' || rawBody instanceof FormData) return null;
+  const body = rawBody as Record<string, unknown>;
+  const targetUrl = offlineSaveTarget(url, body);
+  if (!targetUrl || !body.file || typeof body.body !== 'string') return null;
+
+  const cached = await readRecord<{ key: string; value: Record<string, unknown> }>(
+    'documents',
+    'api:' + targetUrl,
+  );
+  if (!cached?.value) return null;
+
+  const operations = await listRecords<OfflineSaveOperation>('operations');
+  const existing = operations.find((operation) =>
+    operation.targetUrl === targetUrl &&
+    ['pending', 'failed', 'conflict'].includes(operation.state),
+  );
+  const base = existing?.base ?? cached.value;
+  const next = {
+    ...cached.value,
+    file: body.file,
+    body: body.body,
+  };
+  const operation: OfflineSaveOperation = {
+    id: existing?.id ?? (typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : 'offline-' + Date.now() + '-' + Math.random().toString(36).slice(2)),
+    type: 'update',
+    url,
+    targetUrl,
+    body,
+    base,
+    state: existing?.state === 'conflict' ? 'conflict' : 'pending',
+    createdAt: existing?.createdAt ?? Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  await writeOfflineMutationAndDocument(
+    operation,
+    { key: 'api:' + targetUrl, value: next, cachedAt: Date.now(), pending: true },
+  );
+  offlineSaveQueued = true;
+  status('Alterações guardadas neste dispositivo · pendentes de sincronização', 'warn');
+  return next;
+}
+
+function sameRemoteDocument(remote: Record<string, unknown>, base: Record<string, unknown>): boolean {
+  return String(remote.body ?? '') === String(base.body ?? '') &&
+    JSON.stringify(remote.file ?? {}) === JSON.stringify(base.file ?? {});
+}
+
+async function synchronizeOfflineChanges(): Promise<void> {
+  const settingsStatus = $('#settings-status');
+  const report = (message: string, mode: 'ok' | 'warn' | 'error' = 'ok') => {
+    if (settingsStatus) settingsStatus.textContent = message;
+    status(message, mode);
+  };
+  if (!navigator.onLine) {
+    report('Sem conexão. As alterações continuam guardadas neste dispositivo.', 'warn');
+    return;
+  }
+
+  let operations: OfflineSaveOperation[];
+  try {
+    operations = (await listRecords<OfflineSaveOperation>('operations'))
+      .sort((a, b) => a.createdAt - b.createdAt);
+  } catch (error) {
+    report('Não foi possível ler a fila local: ' + formatError(error), 'error');
+    return;
+  }
+
+  if (!operations.length) {
+    report('Nenhuma alteração offline pendente.');
+    return;
+  }
+
+  let conflicts = 0;
+  let failures = 0;
+  report('Verificando ' + operations.length + ' operação(ões) offline…', 'warn');
+
+  for (const operation of operations) {
+    if (operation.state === 'conflict') {
+      conflicts += 1;
+      continue;
+    }
+    if (operation.state === 'applied') continue;
+
+    try {
+      const remoteResponse = await fetch(operation.targetUrl, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      if (!remoteResponse.ok) throw new Error('Não foi possível consultar a versão remota (HTTP ' + remoteResponse.status + ').');
+      const remote = await remoteResponse.json() as Record<string, unknown>;
+
+      if (!sameRemoteDocument(remote, operation.base)) {
+        operation.state = 'conflict';
+        operation.error = 'O documento mudou remotamente desde a última cópia local.';
+        operation.updatedAt = Date.now();
+        await writeRecord('operations', operation);
+        conflicts += 1;
+        continue;
+      }
+
+      const saveResponse = await fetch(operation.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(operation.body),
+      });
+      if (!saveResponse.ok) throw new Error('O servidor recusou o salvamento (HTTP ' + saveResponse.status + ').');
+      const saved = await saveResponse.json();
+      operation.state = 'applied';
+      operation.error = undefined;
+      operation.updatedAt = Date.now();
+      await writeRecord('operations', operation);
+      await cacheApiResponse(operation.targetUrl, saved);
+    } catch (error) {
+      operation.state = 'failed';
+      operation.error = formatError(error);
+      operation.updatedAt = Date.now();
+      await writeRecord('operations', operation);
+      failures += 1;
+    }
+  }
+
+  const latest = await listRecords<OfflineSaveOperation>('operations');
+  const applied = latest.filter((operation) => operation.state === 'applied');
+  if (applied.length) {
+    try {
+      await api('POST', '/api/git/commit', {
+        message: 'writer: sincronização offline (' + applied.length + ' documento(s))',
+      });
+      await api('POST', '/api/git/push', {});
+      await Promise.all(applied.map((operation) => removeRecord('operations', operation.id)));
+      await loadCatalog();
+    } catch (error) {
+      report(
+        'Os documentos foram enviados ao servidor, mas o commit/push não foi confirmado. A fila foi preservada para tentar novamente: ' + formatError(error),
+        'error',
+      );
+      return;
+    }
+  }
+
+  const remaining = await listRecords<OfflineSaveOperation>('operations');
+  const pending = remaining.filter((operation) => operation.state !== 'conflict').length;
+  const conflictCount = remaining.filter((operation) => operation.state === 'conflict').length;
+  if (conflictCount || conflicts) {
+    report(
+      'Sincronização parcial: ' + applied.length + ' documento(s) enviado(s), ' +
+      conflictCount + ' conflito(s) preservado(s)' + (pending ? ', ' + pending + ' pendência(s) com erro.' : '.'),
+      'warn',
+    );
+  } else if (pending || failures) {
+    report('Sincronização incompleta. ' + pending + ' operação(ões) continuam na fila.', 'warn');
+  } else {
+    report(applied.length + ' documento(s) sincronizado(s) e enviados ao GitHub.');
+  }
+}
 async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   let payload: BodyInit | undefined;
@@ -98,6 +296,14 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
         }
       } catch {
         // Report the original network error if IndexedDB is also unavailable.
+      }
+    }
+    if (method === 'POST') {
+      try {
+        const queued = await queueOfflineSave(url, body);
+        if (queued !== null) return queued as T;
+      } catch {
+        // Do not hide the original network error if the local queue cannot persist.
       }
     }
     throw new Error(formatError(error));
@@ -947,6 +1153,7 @@ function currentPostMeta(): PostMeta {
   };
 }
 async function saveCurrent(): Promise<boolean> {
+  offlineSaveQueued = false;
   if (state.saving) { status('Salvamento em andamento…', 'warn'); return false; }
   if (!state.kind) return false;
   if ((state.kind === 'chapter' || state.kind === 'supplement') && ($('#document-youtube-music') as HTMLInputElement).value.trim() && !youtubeVideoId(($('#document-youtube-music') as HTMLInputElement).value)) {
@@ -1002,7 +1209,7 @@ async function saveCurrent(): Promise<boolean> {
 
   state.dirty = false;
   clearRecovery();
-  status(catalogWarning || 'Salvo com sucesso', catalogWarning ? 'warn' : 'ok');
+  status(catalogWarning || (offlineSaveQueued ? 'Salvo neste dispositivo · pendente de sincronização' : 'Salvo com sucesso'), catalogWarning || offlineSaveQueued ? 'warn' : 'ok');
   return true;
 }
 async function publishCurrent() {
@@ -1231,7 +1438,7 @@ async function loadGitStatus(quiet = false) {
 }
 function showSettings() {
   const root = $('#dialog-root')!;
-  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>Estas ações operam no repositório local configurado para o Writer.</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><p id="settings-status" role="status"></p></section></div>';
+  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>Estas ações operam no repositório local configurado para o Writer.</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="sync-offline">Sincronizar pendências offline</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><p id="settings-status" role="status"></p></section></div>';
   $('#close-settings')!.addEventListener('click', () => root.replaceChildren());
   const paletteSelect = $('#settings-palette') as HTMLSelectElement | null;
   if (paletteSelect) {
@@ -1250,6 +1457,7 @@ function showSettings() {
     if (settingsStatus) settingsStatus.textContent = message;
     else status(message, 'error');
   });
+  $('#sync-offline')!.addEventListener('click', () => void synchronizeOfflineChanges());
   $('#set-workspace')!.addEventListener('click', async () => {
     const path = ($('#workspace-path') as HTMLInputElement).value.trim();
     if (state.dirty && !(await saveCurrent())) return;

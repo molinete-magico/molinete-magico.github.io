@@ -100,6 +100,18 @@ export async function writeRecord<T extends KeyedRecord | IdRecord>(store: Store
   await done;
 }
 
+export async function writeOfflineMutationAndDocument<
+  O extends IdRecord,
+  D extends KeyedRecord,
+>(operation: O, document: D): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(['operations', 'documents'], 'readwrite');
+  const done = transactionFinished(transaction);
+  transaction.objectStore('operations').put(operation);
+  transaction.objectStore('documents').put(document);
+  await done;
+}
+
 export async function removeRecord(store: StoreName, key: string): Promise<void> {
   const database = await openDatabase();
   const transaction = database.transaction(store, 'readwrite');
