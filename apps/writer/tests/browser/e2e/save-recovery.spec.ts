@@ -151,6 +151,12 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   await page.goto('/v2');
   await expect(page.locator('#v2-main')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
+  const post = page.locator('[data-kind="post"][data-id="e2e-post"]');
+  await expect(post).toBeVisible();
+  await post.click();
+  await expect(page.locator('.block-editor-canvas')).toContainText('Texto original.');
+  await page.locator('#back-library').click();
+  await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
 
   const pwa = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
@@ -179,4 +185,8 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   await page.reload();
   await expect(page.locator('#v2-main')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
+  const cachedPost = page.locator('[data-kind="post"][data-id="e2e-post"]');
+  await expect(cachedPost).toBeVisible();
+  await cachedPost.click();
+  await expect(page.locator('.block-editor-canvas')).toContainText('Texto original.');
 });

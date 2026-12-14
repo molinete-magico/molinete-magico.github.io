@@ -4,7 +4,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Post, PostListItem, PostMeta, Project, ProjectListItem, ProjectDocument, ProjectDocumentKind, ProjectMeta, ProjectDocumentMeta, GitStatus } from '../shared/types';
 import { createDocumentEncryption, decryptDocumentBody, encryptDocumentBody, unlockDocument } from './document-crypto';
-import { clearRecoveryRecord, readRecovery, writeRecovery } from './offline-store';
+import { clearRecoveryRecord, readRecovery, readRecord, writeRecord, writeRecovery } from './offline-store';
 
 type OpenItem = 'post' | 'project' | ProjectDocumentKind;
 type Palette = 'site' | 'paper' | 'mono' | 'graphite';
@@ -64,6 +64,22 @@ function formatError(error: unknown): string {
   }
   return message || 'Ocorreu um erro inesperado. Tente novamente.';
 }
+function apiCacheStore(url: string): 'catalog' | 'documents' | null {
+  if (/^\/api\/(?:posts|projects)(?:\?|$)/.test(url)) return 'catalog';
+  if (/^\/api\/(?:post\/[^/?]+|project\/[^/?]+|project-document)(?:[/?]|$)/.test(url)) return 'documents';
+  return null;
+}
+async function readCachedApiResponse<T>(url: string): Promise<T | null> {
+  const store = apiCacheStore(url);
+  if (!store) return null;
+  const record = await readRecord<{ key: string; value: T }>(store, 'api:' + url);
+  return record?.value ?? null;
+}
+async function cacheApiResponse(url: string, value: unknown): Promise<void> {
+  const store = apiCacheStore(url);
+  if (!store) return;
+  await writeRecord(store, { key: 'api:' + url, value, cachedAt: Date.now() });
+}
 async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   let payload: BodyInit | undefined;
@@ -73,6 +89,17 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   try {
     response = await fetch(url, { method, headers, body: payload });
   } catch (error) {
+    if (method === 'GET') {
+      try {
+        const cached = await readCachedApiResponse<T>(url);
+        if (cached !== null) {
+          status('Offline · usando a última cópia local disponível', 'warn');
+          return cached;
+        }
+      } catch {
+        // Report the original network error if IndexedDB is also unavailable.
+      }
+    }
     throw new Error(formatError(error));
   }
 
@@ -110,6 +137,10 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
       429: 'Muitas solicitações em pouco tempo. Aguarde um instante e tente novamente.',
     };
     throw new Error(knownStatus[response.status] || `Falha na solicitação (HTTP ${response.status}).`);
+  }
+  if (response.ok && method === 'GET' && isJson) {
+    try { await cacheApiResponse<T>(url, result); }
+    catch { /* network data remains usable if local quota/storage is unavailable */ }
   }
   return result as T;
 }
