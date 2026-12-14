@@ -20,7 +20,7 @@ import {
   githubRepositoryConfigFromEnv,
   validateRepositoryPath,
   type GitSnapshot,
-} from './github-app-provider.ts';
+} from './github-app-provider.js';
 
 const SESSION_COOKIE = '__Host-writer_session';
 const STATE_COOKIE = '__Host-writer_oauth_state';
