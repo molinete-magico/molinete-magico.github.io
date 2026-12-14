@@ -388,7 +388,7 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Biblioteca' })).toBeVisible();
   await expect(page.locator('#create-post')).toBeVisible();
-  await expect(page.locator('#create-project')).toBeHidden();
+  await expect(page.locator('#create-project')).toBeVisible();
   await page.locator('[data-kind="post"][data-id="e2e-post"]').click();
   await expect(page.locator('#attach-file')).toHaveCount(0);
   await page.context().setOffline(false);
