@@ -202,9 +202,21 @@ bloqueada quando há operações locais pendentes para os recursos selecionados.
 
 O cliente também mantém cópias das respostas JSON de catálogo e documentos já
 consultados. Assim, conteúdos previamente carregados podem ser reabertos sem
-rede. O salvamento offline atual cobre **atualizações de documentos existentes
-que já estejam em cache**; novas criações e exclusões offline ainda não são
-suportadas.
+rede. A edição offline cobre atualizações de documentos baixados e também a criação
+de posts, projetos, capítulos e suplementos no modo cloud. Novas criações são
+registradas como operações `create` com SHA-base nulo; permanecem locais até
+a sincronização manual e sobrevivem a reload/reabertura da aplicação.
+
+Exclusões no modo cloud são lógicas inicialmente: posts, projetos e documentos
+Markdown vão para a lixeira IndexedDB com snapshot completo, caminho e SHA-base.
+A sincronização manual valida novamente a versão remota e aplica o lote Git de
+exclusões. Projetos são tratados como grupo; um conflito em qualquer arquivo
+bloqueia a exclusão parcial dos demais. Antes do envio, restaurar cancela as
+exclusões pendentes. Depois do envio, restaurar cria operações novas para
+recolocar os arquivos no GitHub. Itens excluídos remotamente ficam recuperáveis
+por 30 dias. Imagens e anexos binários não são apagados durante a exclusão de
+projetos nesta etapa, para evitar remover recursos compartilhados sem uma
+análise global de referências.
 
 **Importante:** a seleção baixa imagens locais referenciadas em Markdown
 e tags `img` de posts, projetos e documentos, além do banner conhecido do post
@@ -248,9 +260,10 @@ removida depois da confirmação da operação remota.
   usando filesystem e Git CLI. O frontend não recebe tokens GitHub: o backend
   troca a autenticação OAuth por uma sessão `HttpOnly/Secure/SameSite` e usa
   um token curto da instalação GitHub App, restrito ao repositório configurado.
-- A lixeira recuperável sincronizada, exclusão offline, criação offline,
-  movimentação/renomeação offline e uploads binários offline ainda não foram
-  implementados.
+- A criação offline de conteúdo e a lixeira sincronizada para Markdown estão
+  implementadas no modo cloud. Renomeação/movimentação, uploads binários,
+  downloads recursivos de anexos externos e exclusão/limpeza de binários ainda
+  estão pendentes.
 - O PWA precisa ser servido em HTTPS (ou localhost no próprio dispositivo) para
   instalação. O shell offline não substitui uma implantação cloud acessível
   pelo tablet.
@@ -260,10 +273,11 @@ removida depois da confirmação da operação remota.
 ### Verificações automatizadas
 
 O workflow de CI executa tipagem, testes de segurança, testes de navegador,
-E2E de recuperação e salvamento, validação do PWA offline, sincronização manual
-e conflito, build do Writer, build Astro e verificação de links. O `npm audit`
-do repositório ainda reporta vulnerabilidades em dependências existentes e
-bloqueia o gate final; consulte a execução atual do workflow antes de mesclar.
+E2E de recuperação/salvamento/criação e lixeira, validação do PWA offline,
+sincronização manual e conflitos, builds do Writer e Astro e verificação de
+links. A atualização recente do lockfile passou por `npm ci` e
+`npm audit --audit-level=moderate` sem vulnerabilidades. A auditoria final
+do commit mais recente da aplicação ainda precisa ser confirmada pela Actions.
 
 
 ### Modo cloud e implantação Vercel
@@ -291,13 +305,14 @@ envia o commit sozinho. A publicação ao site acontece depois que o usuário
 aciona **Sincronizar pendências offline**; o commit em `main` então dispara o
 workflow existente do GitHub Actions.
 
-**Limitações atuais do modo cloud:** a sincronização aceita atualizações de
-documentos existentes que foram baixados e armazenados localmente. Criação de
-posts/projetos/capítulos, exclusões e lixeira sincronizada, renomeação/movimento,
-uploads de imagens/anexos e alterações de proteção do projeto/documento ainda
-não estão habilitados no cloud. Os controles correspondentes ficam ocultos.
-Imagens e anexos já baixados continuam disponíveis offline; novos uploads e
-recursos externos não são incluídos no download seletivo.
+**Limitações atuais do modo cloud:** criação de posts/projetos/capítulos e
+suplementos, edição offline de documentos baixados, sincronização manual de
+atualizações e exclusões Markdown por lixeira recuperável estão habilitadas.
+Continuam pendentes renomeação/movimentação cloud, uploads de imagens/anexos,
+alterações cloud de proteção de documentos e download recursivo de anexos
+externos. A exclusão de projeto não remove binários; eles permanecem no
+repositório para proteger recursos que podem ser compartilhados. Imagens e
+anexos que já foram baixados continuam disponíveis offline.
 
 
 ## Modo cloud e Vercel

@@ -580,6 +580,141 @@ test('cloud mode creates a new post offline and publishes it only on manual sync
   expect(remaining).toHaveLength(0);
 });
 
+
+test('cloud trash sync is manual and a synced post can be restored through a second create', async ({ page }) => {
+  page.on('dialog', (dialog) => dialog.accept());
+
+  let remoteExists = true;
+  const post = {
+    id: 'trash-e2e-post',
+    path: 'content/posts/trash-e2e-post/index.md',
+    body: 'Texto original preservado.',
+    file: {
+      title: 'Post para testar a lixeira',
+      description: '',
+      pubDate: '2026-12-13',
+      tags: ['teste'],
+      draft: false,
+    },
+    _sha: 'trash-base-sha-e2e',
+  };
+  const sentOperations: Array<Record<string, unknown>> = [];
+
+  await page.route('**/api/settings', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+    });
+  });
+  await page.route('**/api/posts', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(remoteExists ? [{
+        id: post.id,
+        title: post.file.title,
+        pubDate: post.file.pubDate,
+        draft: post.file.draft,
+        tags: post.file.tags,
+      }] : []),
+    });
+  });
+  await page.route('**/api/projects', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.route('**/api/post/trash-e2e-post', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.continue();
+      return;
+    }
+    if (!remoteExists) {
+      await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Post excluído.' }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(post) });
+  });
+  await page.route('**/api/sync', async (route) => {
+    const payload = route.request().postDataJSON() as { operations: Array<Record<string, unknown>> };
+    const operation = payload.operations[0];
+    sentOperations.push(operation);
+    if (operation.type === 'delete') {
+      expect(operation.baseSha).toBe('trash-base-sha-e2e');
+      remoteExists = false;
+    } else {
+      expect(operation.type).toBe('create');
+      expect(operation.baseSha).toBeNull();
+      remoteExists = true;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, commitSha: 'trash-e2e-commit-' + sentOperations.length }),
+    });
+  });
+
+  await page.goto('/v2');
+  const postCard = page.locator('[data-kind="post"][data-id="trash-e2e-post"]');
+  await expect(postCard).toBeVisible();
+  await page.locator('[data-menu="post"][data-id="trash-e2e-post"]').click();
+  await page.getByRole('button', { name: 'Mover para a lixeira' }).click();
+  await expect(postCard).toHaveCount(0);
+
+  await page.locator('#settings-toggle').click();
+  const trash = page.locator('#offline-trash-items');
+  await expect(trash).toContainText('Post para testar a lixeira');
+  await expect(trash).toContainText('aguardando sincronização');
+  expect(sentOperations).toHaveLength(0);
+
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#settings-status')).toContainText('1 documento(s) sincronizado(s) no GitHub', { timeout: 10_000 });
+  expect(sentOperations).toHaveLength(1);
+  expect(sentOperations[0].type).toBe('delete');
+  await expect(trash).toContainText('retenção de 30 dias');
+
+  await trash.locator('[data-trash-restore]').click();
+  await expect(trash).toContainText('Nenhum conteúdo na lixeira.');
+  await expect(page.locator('[data-kind="post"][data-id="trash-e2e-post"]')).toBeVisible();
+
+  const queuedRestore = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const records = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return records;
+  });
+  expect(queuedRestore).toHaveLength(1);
+  expect((queuedRestore[0] as { type: string }).type).toBe('create');
+
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#settings-status')).toContainText('1 documento(s) sincronizado(s) no GitHub', { timeout: 10_000 });
+  expect(sentOperations).toHaveLength(2);
+  expect(sentOperations[1].type).toBe('create');
+  expect(sentOperations[1].baseSha).toBeNull();
+
+  const remaining = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const records = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return records;
+  });
+  expect(remaining).toHaveLength(0);
+});
 test('PWA caches the Writer V2 shell and reopens the library without a network connection', async ({ page }) => {
   await page.addInitScript(() => {
     const nativeFetch = window.fetch.bind(window);
