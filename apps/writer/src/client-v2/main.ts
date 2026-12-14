@@ -1521,17 +1521,17 @@ function localMarkdownImageNames(markdown: string): { names: string[]; external:
   const names = new Set<string>();
   let external = 0;
   const matches = [
-    ...markdown.matchAll(/!\\[[^\\]]*\\]\\(\\s*<?([^\\s)>]+)>?/g),
-    ...markdown.matchAll(/<img\\b[^>]*\\bsrc=["']([^"']+)["']/gi),
+    ...markdown.matchAll(/!\[[^\]]*\]\(\s*<?([^\s)>]+)>?/g),
+    ...markdown.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi),
   ];
   for (const match of matches) {
     const raw = match[1]?.trim();
     if (!raw || raw.startsWith('#') || raw.startsWith('data:') || raw.startsWith('blob:')) continue;
-    if (/^(?:https?:)?\\/\\//i.test(raw) || raw.startsWith('/')) {
+    if (/^(?:https?:)?\/\//i.test(raw) || raw.startsWith('/')) {
       external += 1;
       continue;
     }
-    const name = raw.split(/[?#]/, 1)[0].replace(/^\\.\\//, '');
+    const name = raw.split(/[?#]/, 1)[0].replace(/^\.\//, '');
     if (!name || name.includes('/') || name.includes('..')) {
       external += 1;
       continue;
