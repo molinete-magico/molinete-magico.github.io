@@ -112,6 +112,44 @@ export async function writeOfflineMutationAndDocument<
   await done;
 }
 
+export async function writeOfflineTrashMutation<
+  O extends IdRecord,
+  T extends IdRecord,
+  D extends KeyedRecord,
+>(
+  operations: O[],
+  trashItem: T,
+  documents: D[],
+  removeOperationIds: string[] = [],
+): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(['operations', 'trash', 'documents'], 'readwrite');
+  const done = transactionFinished(transaction);
+  const operationStore = transaction.objectStore('operations');
+  for (const id of removeOperationIds) operationStore.delete(id);
+  for (const operation of operations) operationStore.put(operation);
+  transaction.objectStore('trash').put(trashItem);
+  for (const document of documents) transaction.objectStore('documents').put(document);
+  await done;
+}
+
+export async function restoreOfflineTrashMutation<
+  O extends IdRecord,
+  D extends KeyedRecord,
+>(
+  trashId: string,
+  operations: O[],
+  documents: D[],
+): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(['operations', 'trash', 'documents'], 'readwrite');
+  const done = transactionFinished(transaction);
+  for (const operation of operations) transaction.objectStore('operations').put(operation);
+  for (const document of documents) transaction.objectStore('documents').put(document);
+  transaction.objectStore('trash').delete(trashId);
+  await done;
+}
+
 export async function removeRecord(store: StoreName, key: string): Promise<void> {
   const database = await openDatabase();
   const transaction = database.transaction(store, 'readwrite');

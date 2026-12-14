@@ -771,8 +771,8 @@ app.post('/api/sync', async (c) => {
     let totalBytes = 0;
 
     for (const operation of payload.operations) {
-      if (operation.type !== 'update' && operation.type !== 'create') {
-        return c.json({ error: 'Tipo de operação cloud não suportado. Apenas criação e atualização de documentos estão habilitadas.' }, 422);
+      if (operation.type !== 'update' && operation.type !== 'create' && operation.type !== 'delete') {
+        return c.json({ error: 'Tipo de operação cloud não suportado. São aceitas criação, atualização e exclusão lógica sincronizada.' }, 422);
       }
       const path = validateRepositoryPath(String(operation.path ?? ''));
       const baseSha = typeof operation.baseSha === 'string' ? operation.baseSha : null;
@@ -789,8 +789,8 @@ app.post('/api/sync', async (c) => {
           ? 'content/posts/' + id + '/index.md'
           : route === '/api/project/save'
             ? 'content/projects/' + id + '/project.md'
-            : route === '/api/project-document/save' && ['chapter', 'supplement'].includes(kind)
-              ? 'content/projects/' + projectId + '/' + (kind === 'chapter' ? 'chapters' : 'supplements') + '/' + id + '.md'
+            : route === '/api/project-document/save' && ['document', 'chapter', 'supplement'].includes(kind)
+              ? 'content/projects/' + projectId + '/' + (kind === 'document' ? 'document.md' : (kind === 'chapter' ? 'chapters' : 'supplements') + '/' + id + '.md')
               : '';
         const validId = /^[a-z0-9][a-z0-9-]{0,100}$/.test(id);
         const validProjectId = /^[a-z0-9][a-z0-9-]{0,100}$/.test(projectId);
@@ -801,6 +801,48 @@ app.post('/api/sync', async (c) => {
         if (existing || baseSha !== null) {
           return c.json({ error: 'Já existe um arquivo neste caminho. Atualize a biblioteca e resolva o conflito antes de sincronizar.' }, 409);
         }
+      } else if (operation.type === 'delete') {
+        const route = String(operation.url ?? '');
+        const id = String(body.id ?? '');
+        const projectId = String(body.projectId ?? '');
+        const kind = String(body.kind ?? '');
+        let expectedPath = '';
+        if (route === '/api/post/' + encodeURIComponent(id) && /^[a-z0-9][a-z0-9-]{0,100}$/.test(id)) {
+          expectedPath = path === 'content/posts/' + id + '.md'
+            ? 'content/posts/' + id + '.md'
+            : 'content/posts/' + id + '/index.md';
+        } else if (route === '/api/project/' + encodeURIComponent(id) && id === projectId &&
+            /^[a-z0-9][a-z0-9-]{0,100}$/.test(id)) {
+          expectedPath = 'content/projects/' + id + '/project.md';
+        } else if (route.startsWith('/api/project-document?')) {
+          const target = new URL(route, 'https://writer.invalid');
+          const targetProject = target.searchParams.get('project') ?? '';
+          const targetKind = target.searchParams.get('kind') ?? '';
+          const targetId = target.searchParams.get('id') ?? '';
+          const validProject = /^[a-z0-9][a-z0-9-]{0,100}$/.test(projectId);
+          const validDocument = targetKind === 'document'
+            ? targetId === 'document'
+            : /^[a-z0-9][a-z0-9-]{0,100}$/.test(targetId);
+          const folder = targetKind === 'document' ? 'document.md'
+            : targetKind === 'chapter' ? 'chapters/' + targetId + '.md'
+            : targetKind === 'supplement' ? 'supplements/' + targetId + '.md' : '';
+          if (validProject && validDocument && targetProject === projectId && targetId === id &&
+              targetKind === kind && folder) {
+            expectedPath = 'content/projects/' + projectId + '/' + folder;
+          }
+        }
+        if (!expectedPath || expectedPath !== path) {
+          return c.json({ error: 'O caminho não corresponde à identidade do documento que está sendo excluído.' }, 400);
+        }
+        if (!existing || !baseSha) return c.json({ error: 'O documento remoto já não existe. Atualize a biblioteca antes de sincronizar.' }, 409);
+        if (existing.sha !== baseSha) return c.json({ error: 'O documento mudou remotamente. Resolva o conflito antes de sincronizar a exclusão.' }, 409);
+        writes.push({
+          id: String(operation.id ?? ''),
+          path,
+          baseSha,
+          action: 'delete' as const,
+        });
+        continue;
       } else {
         if (!existing || !baseSha) return c.json({ error: 'O documento base não foi encontrado no repositório remoto.' }, 409);
         if (existing.sha !== baseSha) return c.json({ error: 'O documento mudou remotamente. Atualize e resolva o conflito antes de sincronizar.' }, 409);
