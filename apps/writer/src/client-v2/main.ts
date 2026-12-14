@@ -1920,7 +1920,7 @@ async function requestOfflineStoragePersistence(): Promise<void> {
 }
 
 function showPostMenu(id: string) {
-  const actions = [
+  const actions: Array<{ label: string; danger?: boolean; run: () => void | Promise<void> }> = [
     { label: 'Abrir no editor', run: async () => { if (confirmLeave()) await openPost(id); } },
     { label: 'Salvar texto offline', run: async () => { await savePostTextOffline(id); } },
     { label: 'Remover texto offline', run: async () => { await removeOfflineLibrarySelection('post', id); } },
@@ -1934,7 +1934,7 @@ function showPostMenu(id: string) {
   showActionMenu('Ações do post', actions);
 }
 function showProjectMenu(id: string) {
-  const actions = [
+  const actions: Array<{ label: string; danger?: boolean; run: () => void | Promise<void> }> = [
     { label: 'Abrir projeto', run: async () => { if (confirmLeave()) await openProject(id); } },
     { label: 'Salvar textos do projeto offline', run: async () => { await saveProjectTextsOffline(id); } },
     { label: 'Remover textos offline', run: async () => { await removeOfflineLibrarySelection('project', id); } },
