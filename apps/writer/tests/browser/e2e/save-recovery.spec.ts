@@ -281,7 +281,7 @@ test('cloud conflict resolution rebases the next manual sync on the newly observ
   await page.locator('#sync-offline').click();
   await expect(page.locator('#offline-conflicts')).toContainText('Versão remota aceita como nova base.');
   await page.locator('[data-conflict-choice="local"]').click();
-  await expect(page.locator('#settings-status')).toContainText('Versão local preservada');
+  await expect(page.locator('#status-line')).toContainText('Versão local preservada');
 
   const rebased = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
