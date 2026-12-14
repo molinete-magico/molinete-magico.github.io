@@ -602,7 +602,7 @@ app.get('/api/post-banner', async (c) => {
     const fixedNames = ['banner.webp', 'banner.png', 'banner.jpg', 'banner.jpeg', 'banner.gif', 'banner.avif'];
     const versionedNames = snapshot.entries
       .map((entry) => entry.path.slice(folder.length + 1))
-      .filter((name) => /^banner-\\d+\\.(?:jpe?g|png|webp|gif|avif)$/i.test(name))
+      .filter((name) => /^banner-\d+\.(?:jpe?g|png|webp|gif|avif)$/i.test(name))
       .sort((a, b) => b.localeCompare(a));
     for (const name of [...versionedNames, ...fixedNames]) {
       const file = await gh.readFile(folder + '/' + name, snapshot);
