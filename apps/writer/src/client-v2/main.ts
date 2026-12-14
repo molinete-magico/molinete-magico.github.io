@@ -2362,7 +2362,7 @@ async function uploadProjectCover(event: Event) {
   try {
     const prepared = await prepareImageForUpload(file);
     const extension = prepared.name.match(/\.[^.]+$/)?.[0] ?? '.webp';
-    const name = 'banner' + extension.toLowerCase();
+    const name = (backendMode === 'cloud' ? 'banner-' + Date.now() : 'banner') + extension.toLowerCase();
     let cover: string;
     if (backendMode === 'cloud') {
       const projectId = state.currentProject.id;
