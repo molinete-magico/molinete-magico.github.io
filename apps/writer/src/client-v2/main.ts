@@ -2175,7 +2175,8 @@ async function prepareImageForUpload(file: File): Promise<File> {
   } finally { bitmap.close(); }
 }
 function safeUploadName(value: string): string {
-  const extension = value.match(/\.[^.]+$/)?.[0].toLowerCase() ?? '';
+  const match = /\.([a-z0-9]{1,12})$/i.exec(value);
+  const extension = match ? '.' + match[1].toLowerCase() : '';
   const stem = value.replace(/\.[^.]+$/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'arquivo';
   return stem + extension;
