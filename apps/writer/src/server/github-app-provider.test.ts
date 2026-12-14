@@ -84,3 +84,56 @@ test('GitHub provider translates a concurrent branch advance into a sync conflic
   );
   assert.ok(calls.some((call) => call.startsWith('PATCH ')));
 });
+
+
+test('GitHub provider writes binary assets as base64 blobs in one commit', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { GitHubAppProvider } = await import('./github-app-provider.ts');
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  const bytes = Buffer.from('GIF89a\x00\x01\x02', 'binary');
+  const expected = bytes.toString('base64');
+  const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined;
+    calls.push({ method, url, body });
+    if (url.endsWith('/app/installations/42/access_tokens')) {
+      return Response.json({ token: 'installation-token', expires_at: new Date(Date.now() + 60 * 60_000).toISOString() });
+    }
+    if (url.endsWith('/git/ref/heads/main')) return Response.json({ object: { sha: 'base-commit' } });
+    if (url.endsWith('/git/commits/base-commit')) return Response.json({ tree: { sha: 'base-tree' } });
+    if (url.endsWith('/git/trees/base-tree?recursive=1')) return Response.json({ tree: [] });
+    if (method === 'POST' && url.endsWith('/git/blobs')) return Response.json({ sha: 'binary-blob' });
+    if (method === 'POST' && url.endsWith('/git/trees')) return Response.json({ sha: 'new-tree' });
+    if (method === 'POST' && url.endsWith('/git/commits')) return Response.json({ sha: 'new-commit' });
+    if (method === 'PATCH' && url.endsWith('/git/refs/heads/main')) return Response.json({ object: { sha: 'new-commit' } });
+    return Response.json({ message: 'Unexpected request: ' + method + ' ' + url }, { status: 500 });
+  };
+  const gh = new GitHubAppProvider({
+    owner: 'molinete-magico',
+    repo: 'garden',
+    branch: 'main',
+    appId: '123',
+    installationId: '42',
+    privateKey,
+  }, fetcher);
+
+  const result = await gh.writeOperations([{
+    id: 'asset-1',
+    path: 'content/posts/example/banner-1730000000000.gif',
+    baseSha: null,
+    action: 'put',
+    content: expected,
+    encoding: 'base64',
+  }], 'upload binary asset');
+
+  const blobRequest = calls.find((call) => call.method === 'POST' && call.url.endsWith('/git/blobs'));
+  assert.deepEqual(blobRequest?.body, { content: expected, encoding: 'base64' });
+  assert.equal(result.commitSha, 'new-commit');
+  assert.deepEqual(result.changedPaths, ['content/posts/example/banner-1730000000000.gif']);
+});
