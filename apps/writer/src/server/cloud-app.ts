@@ -771,8 +771,8 @@ app.post('/api/sync', async (c) => {
     let totalBytes = 0;
 
     for (const operation of payload.operations) {
-      if (operation.type !== 'update' && operation.type !== 'create' && operation.type !== 'delete') {
-        return c.json({ error: 'Tipo de operação cloud não suportado. São aceitas criação, atualização e exclusão lógica sincronizada.' }, 422);
+      if (operation.type !== 'update' && operation.type !== 'create' && operation.type !== 'delete' && operation.type !== 'asset') {
+        return c.json({ error: 'Tipo de operação cloud não suportado.' }, 422);
       }
       const path = validateRepositoryPath(String(operation.path ?? ''));
       const baseSha = typeof operation.baseSha === 'string' ? operation.baseSha : null;
@@ -780,6 +780,33 @@ app.post('/api/sync', async (c) => {
       const body = operation.body && typeof operation.body === 'object'
         ? operation.body as Record<string, unknown>
         : {};
+
+      if (operation.type === 'asset') {
+        const isImage = /^(?:content\\/posts\\/[a-z0-9][a-z0-9-]{0,100}\\/[A-Za-z0-9._-]+|content\\/projects\\/[a-z0-9][a-z0-9-]{0,100}\\/(?:[A-Za-z0-9._-]+|(?:chapters|supplements)\\/[A-Za-z0-9._-]+))\\.(?:jpe?g|png|webp|gif|avif)$/i.test(path);
+        const isDownload = /^apps\\/blog\\/public\\/downloads\\/[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/i.test(path);
+        const encoded = typeof body.content === 'string' ? body.content : '';
+        if ((!isImage && !isDownload) || !encoded || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+          return c.json({ error: 'Arquivo ou caminho de upload inválido.' }, 400);
+        }
+        const bytes = Buffer.from(encoded, 'base64');
+        if (!bytes.length || bytes.length > 2 * 1024 * 1024 || bytes.toString('base64') !== encoded) {
+          return c.json({ error: 'Cada arquivo deve ter entre 1 byte e 2 MB.' }, 413);
+        }
+        if (existing || baseSha !== null) {
+          return c.json({ error: 'Já existe um arquivo neste caminho. Escolha outro nome antes de sincronizar.' }, 409);
+        }
+        totalBytes += bytes.length;
+        if (totalBytes > 3 * 1024 * 1024) return c.json({ error: 'O lote excede 3 MB. Sincronize menos arquivos por vez.' }, 413);
+        writes.push({
+          id: String(operation.id ?? ''),
+          path,
+          baseSha: null,
+          action: 'put' as const,
+          content: encoded,
+          encoding: 'base64' as const,
+        });
+        continue;
+      }
       if (operation.type === 'create') {
         const route = String(operation.url ?? '');
         const id = String(body.id ?? '');
