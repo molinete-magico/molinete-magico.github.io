@@ -118,6 +118,7 @@ interface OfflineTrashFile {
 }
 
 interface OfflineTrashItem {
+  [key: string]: unknown;
   id: string;
   kind: 'post' | 'project' | 'document';
   resourceKey: string;
