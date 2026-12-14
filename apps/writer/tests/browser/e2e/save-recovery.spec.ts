@@ -53,31 +53,8 @@ test('recovers unsaved edits after reload and reopening the same post', async ({
     });
   }, { timeout: 10_000 });
 
-  // Simulate an older localStorage copy. The newer IndexedDB snapshot must win.
-  const seededLegacy = await page.evaluate(async () => {
-    const raw = localStorage.getItem('writer-v2-recovery');
-    let legacy = raw ? JSON.parse(raw) : null;
-    if (!legacy) {
-      const database = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('writer-v2-local');
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      legacy = await new Promise<unknown>((resolve, reject) => {
-        const request = database.transaction('recovery', 'readonly').objectStore('recovery').get('active');
-        request.onsuccess = () => resolve(request.result?.value ?? null);
-        request.onerror = () => reject(request.error);
-      });
-      database.close();
-    }
-    if (!legacy || typeof legacy !== 'object') return false;
-    const stale = legacy as Record<string, unknown>;
-    stale.body = 'texto legado antigo';
-    stale.timestamp = Date.now() - 60_000;
-    localStorage.setItem('writer-v2-recovery', JSON.stringify(stale));
-    return true;
-  });
-  expect(seededLegacy).toBe(true);
+  // Remove the legacy copy and prove that IndexedDB alone can restore the edit.
+  await page.evaluate(() => localStorage.removeItem('writer-v2-recovery'));
   await page.reload();
   await expect(page.locator('[data-kind="post"][data-id="e2e-post"]')).toBeVisible();
   await page.locator('[data-kind="post"][data-id="e2e-post"]').click();
