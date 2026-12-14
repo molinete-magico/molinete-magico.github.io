@@ -294,3 +294,63 @@ uploads de imagens/anexos e alterações de proteção do projeto/documento aind
 não estão habilitados no cloud. Os controles correspondentes ficam ocultos.
 Imagens e anexos já baixados continuam disponíveis offline; novos uploads e
 recursos externos não são incluídos no download seletivo.
+
+
+## Modo cloud e Vercel
+
+Além do servidor local, existe um backend separado em
+`apps/writer/src/server/cloud-app.ts`. O entrypoint `index.ts` da raiz
+exporta essa aplicação Hono para a Vercel. O build `npm run build:writer:vercel`
+gera o shell estático em `public/`; esse diretório é saída de build e não é
+versionado.
+
+### Autenticação e acesso ao GitHub
+
+O login usa a autorização de usuário da GitHub App. O servidor valida o
+login permitido por `WRITER_ALLOWED_GITHUB_USER` e emite uma sessão assinada
+em cookie `HttpOnly`, `Secure` e `SameSite=Lax`. O navegador nunca recebe
+o token de instalação nem a chave privada da App.
+
+O provider `github-app-provider.ts` cria JWT de curta duração para obter um
+installation token limitado ao repositório configurado, com permissões
+`Contents: Read and write` e `Metadata: Read`. As operações Git Data criam
+blobs, tree e commit e atualizam a referência sem force push. Uma atualização
+concorrente da branch é tratada como conflito.
+
+### Variáveis necessárias
+
+Use `.env.example` como lista de nomes e cadastre os valores como segredos no
+ambiente da Vercel:
+
+- `GITHUB_APP_CLIENT_ID` e `GITHUB_APP_CLIENT_SECRET`: credenciais OAuth da GitHub App.
+- `GITHUB_OAUTH_CALLBACK_URL`: `https://SEU-DOMINIO/api/auth/github/callback`.
+- `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` e `GITHUB_INSTALLATION_ID`: acesso servidor-servidor.
+- `WRITER_ALLOWED_GITHUB_USER`: conta autorizada a entrar.
+- `WRITER_SESSION_SECRET`: segredo aleatório com pelo menos 32 caracteres.
+- `GITHUB_REPO_OWNER`, `GITHUB_REPO_NAME` e `GITHUB_BRANCH`: escopo do provider.
+- `WRITER_APP_ORIGIN`: origem HTTPS exata, sem caminho.
+
+A GitHub App deve ser instalada somente no repositório do Digital Garden,
+com as permissões mínimas descritas acima. Não coloque esses valores no
+frontend, no IndexedDB ou em arquivos versionados.
+
+### Limitações atuais do modo cloud
+
+O modo cloud sincroniza atualizações de posts, projetos e documentos existentes
+que já foram baixados. A alteração fica primeiro na fila local; somente o botão
+**Sincronizar pendências offline** envia um lote para o endpoint cloud. O servidor
+compara os SHAs antes de escrever e cria um commit atômico para o lote.
+
+Criação de posts/projetos/capítulos, exclusão/lixeira, renomeação/movimentação e
+upload de imagens/anexos ainda não estão habilitados no modo cloud. Por isso,
+ações correspondentes ficam ocultas nesse modo; o servidor local continua
+oferecendo as funcionalidades originais do Writer.
+
+O botão **Atualizar cópias offline** atualiza o catálogo e os textos/imagens
+selecionados, preservando qualquer documento com operação pendente. O cache
+não é um backup: o GitHub continua sendo a fonte oficial.
+
+**Estado da infraestrutura:** a configuração de build e rotas para a Vercel está
+versionada, mas nenhum projeto Vercel foi criado nem implantado nesta etapa.
+Também faltam a criação/instalação da GitHub App, cadastro das variáveis e
+configuração do domínio/callback HTTPS.
