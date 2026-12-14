@@ -20,6 +20,7 @@ function storageRemove(key: string): void {
   if (key === 'writer-v2-recovery') void clearRecoveryRecord().catch(() => { /* localStorage remains the fallback */ });
 }
 const app = $('#app')!;
+const pendingAssetUrls = new Map<string, string>();
 let backendMode: 'local' | 'cloud' = storageGet('writer-v2-backend-mode') === 'cloud' ? 'cloud' : 'local';
 const state: {
   posts: PostListItem[]; projects: ProjectListItem[]; currentPost: Post | null;
@@ -787,6 +788,12 @@ async function synchronizeCloudOperations(
   }
 
   const completed = [...ready, ...alreadyAbsent];
+  for (const operation of completed) {
+    if (operation.type !== 'asset') continue;
+    const localUrl = pendingAssetUrls.get(operation.path);
+    if (localUrl) URL.revokeObjectURL(localUrl);
+    pendingAssetUrls.delete(operation.path);
+  }
   await Promise.all(completed.map((operation) => removeRecord('operations', operation.id)));
   await markTrashGroupsSynced(completed);
   for (const operation of ready) {
@@ -2200,6 +2207,7 @@ async function queueCloudAsset(path: string, file: File): Promise<void> {
     base: {}, state: 'pending', createdAt: Date.now(), updatedAt: Date.now(),
   };
   await writeRecord('operations', operation);
+  pendingAssetUrls.set(path, URL.createObjectURL(file));
   status('Arquivo guardado neste dispositivo · aguardando sincronização manual', 'warn');
 }
 function cloudAssetPath(file: File): string {
@@ -2293,6 +2301,11 @@ function resolveImageUrl(src: string) {
   if (!src || /^(?:[a-z]+:|\/\/|\/|#)/i.test(src)) return src;
   const name = src.split(/[?#]/, 1)[0].replace(/^\.\//, '');
   if (!name || name.includes('..') || name.includes('/')) return src;
+  try {
+    const pendingPath = cloudAssetPath(new File([], name));
+    const pendingUrl = pendingAssetUrls.get(pendingPath);
+    if (pendingUrl) return pendingUrl;
+  } catch { /* the current item may not have an asset folder */ }
   const q = 'name=' + encodeURIComponent(name);
   if (state.kind === 'post' && state.currentPost) return '/api/post-image?post=' + encodeURIComponent(state.currentPost.id) + '&' + q;
   if (state.kind === 'project' && state.currentProject) return '/api/project-image?project=' + encodeURIComponent(state.currentProject.id) + '&' + q;
@@ -2887,11 +2900,27 @@ async function loadBackendMode(): Promise<void> {
   }
 }
 
+async function hydratePendingAssetUrls(): Promise<void> {
+  const operations = await listRecords<OfflineSaveOperation>('operations').catch(() => []);
+  for (const operation of operations) {
+    if (operation.type !== 'asset' || typeof operation.body.content !== 'string' || pendingAssetUrls.has(operation.path)) continue;
+    try {
+      const binary = atob(operation.body.content);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      const mime = typeof operation.body.mime === 'string' ? operation.body.mime : 'application/octet-stream';
+      pendingAssetUrls.set(operation.path, URL.createObjectURL(new Blob([bytes], { type: mime })));
+    } catch {
+      // A damaged local asset remains in the queue and will be reported on sync.
+    }
+  }
+}
 function showLibrary() {
   state.editor = null; state.currentPost = null; state.currentProject = null; state.currentDoc = null; state.documentKey = null; state.projectKey = null; state.projectKeyId = null; state.kind = null; state.preview = false; state.focus = false;
   document.documentElement.classList.remove('writer-focus');
   void (async () => {
     await loadBackendMode();
+    await hydratePendingAssetUrls();
     await loadCatalog();
     renderLibrary();
     status(backendMode === 'cloud' ? 'Biblioteca conectada ao GitHub' : 'Biblioteca atualizada');
