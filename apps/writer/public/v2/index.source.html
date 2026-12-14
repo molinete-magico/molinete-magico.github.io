@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR" data-writer-palette="site">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#171b1c" />
+  <title>Writer · Biblioteca e editor</title>
+  <link rel="manifest" href="/writer.webmanifest" />
+  <link rel="icon" href="/writer-icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/v2/client.css" />
+  <style>
+    .auth-gate{min-height:100vh;display:grid;place-items:center;padding:24px;background:#171b1c;color:#e6e9e7;font:14px system-ui}
+    .auth-gate section{width:min(420px,100%);border:1px solid #414948;padding:28px;background:#202626}
+    .auth-gate h1{font-size:24px;font-weight:500;margin:0 0 10px}
+    .auth-gate p{color:#aab4b0;line-height:1.6}
+    .auth-gate a{display:inline-block;margin-top:12px;padding:10px 14px;background:#81a89d;color:#15201d;text-decoration:none}
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    async function startWriter() {
+      try {
+        const response = await fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' });
+        const session = response.ok ? await response.json() : { authenticated: false };
+        if (!session.authenticated) {
+          document.querySelector('#app').innerHTML = '<main class="auth-gate"><section><h1>Writer · Molinas</h1><p>Entre com a conta GitHub autorizada para abrir sua biblioteca.</p><a href="/api/auth/github">Entrar com GitHub</a></section></main>';
+          return;
+        }
+      } catch {
+        // An offline launch may use the shell and last local library already stored on this device.
+      }
+      await import('./client.js');
+    }
+    startWriter();
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
+          .catch((error) => console.warn('[Writer PWA] Service Worker:', error));
+      });
+    }
+  </script>
+</body>
+</html>

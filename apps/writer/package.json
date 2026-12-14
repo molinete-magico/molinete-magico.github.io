@@ -15,7 +15,8 @@
     "test:browser": "playwright test --config=tests/browser/playwright.config.ts",
     "test:browser:serve": "node tests/browser/serve-fixture.mjs",
     "test:e2e": "playwright test --config=tests/browser/playwright.e2e.config.ts",
-    "test:e2e:serve": "node --import tsx tests/browser/serve-writer-app.mjs"
+    "test:e2e:serve": "node --import tsx tests/browser/serve-writer-app.mjs",
+    "build:vercel": "npm run build:client:v2 && node build-vercel-assets.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
