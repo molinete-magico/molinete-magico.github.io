@@ -7,6 +7,9 @@ on:
       - feat/writer-pwa-offline
     paths:
       - .github/workflows/prepare-dependency-updates.yml
+      - package.json
+      - apps/writer/package.json
+      - apps/blog/package.json
 
 permissions:
   contents: read
@@ -24,11 +27,11 @@ jobs:
           cache: npm
       - name: Install current lockfile
         run: npm ci
-      - name: Apply compatible SVGO selector dependency fixes
+      - name: Resolve patched dependency versions within declared ranges
         id: audit-fix
         continue-on-error: true
         run: |
-          npm audit fix
+          npm update --workspaces --include-workspace-root
           npm install --package-lock-only
       - name: Reinstall resolved lockfile
         id: reinstall
