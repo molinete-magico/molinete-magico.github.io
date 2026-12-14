@@ -250,7 +250,7 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   await expect(post).toBeVisible();
   await page.locator('[data-menu="post"][data-id="e2e-post"]').click();
   await page.getByRole('button', { name: 'Salvar texto offline' }).click();
-  await expect(page.locator('#status-line')).toContainText('Texto do post salvo neste dispositivo.');
+  await expect(page.locator('#status-line')).toContainText('recurso(s) visual(is) salvos neste dispositivo.');
   await post.click();
   await expect(page.locator('.block-editor-canvas')).toContainText('Texto original.');
   await page.locator('#back-library').click();
