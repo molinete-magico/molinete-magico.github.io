@@ -242,6 +242,96 @@ test('preserves a concurrent remote edit as a conflict until the user chooses a 
 });
 
 
+
+test('cloud mode stages edits locally and sends them in one explicit GitHub sync batch', async ({ page }) => {
+  let syncedPost: Record<string, unknown> | null = null;
+  let syncPayload: Record<string, unknown> | null = null;
+
+  await page.route('**/api/settings', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+  }));
+
+  await page.route('**/api/post/e2e-post', async (route) => {
+    const response = await route.fetch();
+    const remote = await response.json() as Record<string, unknown>;
+    await route.fulfill({
+      response,
+      json: syncedPost ?? { ...remote, _sha: 'base-sha-e2e' },
+    });
+  });
+
+  await page.route('**/api/sync', async (route) => {
+    syncPayload = route.request().postDataJSON() as Record<string, unknown>;
+    const operations = syncPayload.operations as Array<Record<string, unknown>>;
+    const operation = operations[0];
+    const update = operation.body as Record<string, unknown>;
+    syncedPost = {
+      id: 'e2e-post',
+      path: 'content/posts/e2e-post/index.md',
+      body: update.body,
+      file: update.file,
+      _sha: 'committed-sha-e2e',
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, commitSha: '0123456789abcdef' }),
+    });
+  });
+
+  await openTestPost(page);
+  await placeCaretAtEnd(page);
+  await page.keyboard.type(' alterado no modo cloud');
+  await page.locator('#save-document').click();
+  await expect(page.locator('#status-line')).toContainText('pendentes de sincronização');
+
+  const pendingBeforeSync = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const records = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return records;
+  });
+  expect(pendingBeforeSync).toHaveLength(1);
+
+  await page.locator('#settings-toggle').click();
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#settings-status')).toContainText('sincronizado(s) no GitHub', { timeout: 10_000 });
+
+  expect(syncPayload).not.toBeNull();
+  const operations = syncPayload!.operations as Array<Record<string, unknown>>;
+  expect(operations).toHaveLength(1);
+  expect(operations[0].type).toBe('update');
+  expect(operations[0].path).toBe('content/posts/e2e-post/index.md');
+  expect(operations[0].baseSha).toBe('base-sha-e2e');
+  expect((operations[0].body as Record<string, unknown>).body).toContain('alterado no modo cloud');
+
+  const remaining = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const records = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return records;
+  });
+  expect(remaining).toHaveLength(0);
+});
+
 test('PWA caches the Writer V2 shell and reopens the library without a network connection', async ({ page }) => {
   await page.goto('/v2');
   await expect(page.locator('#v2-main')).toBeVisible();
