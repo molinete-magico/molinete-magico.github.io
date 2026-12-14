@@ -167,16 +167,16 @@ export class GitHubAppProvider {
     init: RequestInit = {},
   ): Promise<T> {
     const token = await this.installationToken();
+    const headers = new Headers(init.headers);
+    headers.set('Accept', 'application/vnd.github+json');
+    headers.set('Authorization', 'Bearer ' + token);
+    headers.set('X-GitHub-Api-Version', API_VERSION);
+    headers.set('User-Agent', 'Molinete-Writer');
+    if (init.body) headers.set('Content-Type', 'application/json');
+
     const response = await this.fetcher(API_ROOT + path, {
       ...init,
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: 'Bearer ' + token,
-        'X-GitHub-Api-Version': API_VERSION,
-        'User-Agent': 'Molinete-Writer',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-        ...init.headers,
-      },
+      headers,
     });
 
     const data = await response.json().catch(() => ({})) as Record<string, unknown>;
