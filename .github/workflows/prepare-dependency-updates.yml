@@ -24,10 +24,12 @@ jobs:
           cache: npm
       - name: Install current lockfile
         run: npm ci
-      - name: Apply non-breaking audit fixes
+      - name: Apply compatible SVGO selector dependency fixes
         id: audit-fix
         continue-on-error: true
-        run: npm audit fix
+        run: |
+          npm audit fix
+          npm install --package-lock-only
       - name: Reinstall resolved lockfile
         id: reinstall
         continue-on-error: true
@@ -41,6 +43,7 @@ jobs:
         with:
           name: writer-dependency-resolution
           path: |
+            package.json
             package-lock.json
             apps/writer/package.json
             apps/blog/package.json
