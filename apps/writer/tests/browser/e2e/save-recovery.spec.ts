@@ -244,6 +244,89 @@ test('preserves a concurrent remote edit as a conflict until the user chooses a 
 
 
 
+test('cloud conflict resolution rebases the next manual sync on the newly observed SHA', async ({ page }) => {
+  page.on('dialog', (dialog) => dialog.accept());
+  let syncPayload: Record<string, unknown> | null = null;
+
+  await page.route('**/api/settings', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+  }));
+  await page.route('**/api/post/e2e-post', async (route) => {
+    const response = await route.fetch();
+    const remote = await response.json() as Record<string, unknown>;
+    remote.body = 'Versão remota aceita como nova base.';
+    remote._sha = 'remote-sha-after-conflict';
+    await route.fulfill({ response, json: remote });
+  });
+  await page.route('**/api/sync', async (route) => {
+    syncPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, commitSha: 'cloud-retry-commit' }),
+    });
+  });
+
+  await openTestPost(page);
+  await page.context().setOffline(true);
+  await placeCaretAtEnd(page);
+  await page.keyboard.type(' alteração local que deve prevalecer');
+  await page.locator('#save-document').click();
+  await expect(page.locator('#status-line')).toContainText('pendente de sincronização');
+
+  await page.context().setOffline(false);
+  await page.locator('#settings-toggle').click();
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#offline-conflicts')).toContainText('Versão remota aceita como nova base.');
+  await page.locator('[data-conflict-choice="local"]').click();
+  await expect(page.locator('#settings-status')).toContainText('Versão local preservada');
+
+  const rebased = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<Array<{baseSha:string|null;base:{_sha?:string};state:string}>>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result as Array<{baseSha:string|null;base:{_sha?:string};state:string}>);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return rows;
+  });
+  expect(rebased).toHaveLength(1);
+  expect(rebased[0].state).toBe('pending');
+  expect(rebased[0].baseSha).toBe('remote-sha-after-conflict');
+  expect(rebased[0].base._sha).toBe('remote-sha-after-conflict');
+
+  await page.locator('#sync-offline').click();
+  await expect(page.locator('#settings-status')).toContainText('sincronizado(s) no GitHub', { timeout: 10_000 });
+  expect(syncPayload).not.toBeNull();
+  const operations = syncPayload!.operations as Array<Record<string, unknown>>;
+  expect(operations).toHaveLength(1);
+  expect(operations[0].baseSha).toBe('remote-sha-after-conflict');
+  expect((operations[0].body as Record<string, unknown>).body).toContain('alteração local que deve prevalecer');
+
+  const remaining = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return rows;
+  });
+  expect(remaining).toHaveLength(0);
+});
+
 test('cloud mode stages edits locally and sends them in one explicit GitHub sync batch', async ({ page }) => {
   let syncedPost: Record<string, unknown> | null = null;
   let syncPayload: Record<string, unknown> | null = null;

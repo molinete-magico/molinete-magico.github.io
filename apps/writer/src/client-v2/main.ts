@@ -245,7 +245,11 @@ async function resolveOfflineConflict(
   }
 
   if (choice === 'local') {
+    // The retry must compare/send against the exact remote version the user
+    // just accepted as the new base, not the stale SHA from the first download.
     operation.base = remote;
+    operation.baseSha = typeof remote._sha === 'string' ? remote._sha : null;
+    operation.path = typeof remote.path === 'string' ? remote.path : operation.path;
     operation.state = 'pending';
     operation.error = undefined;
     operation.remoteSnapshot = undefined;
