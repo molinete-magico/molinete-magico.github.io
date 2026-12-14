@@ -172,21 +172,85 @@ com `node`.
 - Extensões do CodeMirror: lista em `extensions` dentro de `createEditor()`.
 - Estilo da interface: `src/client/styles.css` (variáveis de claro/escuro).
 
-## Limitações conhecidas
+## Estado do Writer V2 PWA
 
-- O Writer gerencia a coleção **posts** — que é tudo o que o site publica.
-- É uma ferramenta local, sem login: quem tem acesso físico ao disco pode ler
-  o conteúdo (que é Git, com histórico).
+A interface V2 possui manifest, ícone e Service Worker. Após a primeira visita
+online, o shell (`/v2`, JavaScript, CSS e ícone) fica em Cache Storage. O
+Service Worker não usa `skipWaiting`, para não substituir o shell de uma aba
+que ainda esteja aberta durante a escrita.
 
-## PWA (base inicial)
+### Dados locais e recuperação
 
-A interface V2 publica um manifest e registra um Service Worker. O shell
-(`/v2`, JavaScript, CSS e ícone) é armazenado em Cache Storage para permitir
-a abertura da interface após uma primeira visita online. Atualizações não usam
-`skipWaiting`, evitando substituir o shell de uma aba que ainda esteja aberta.
+O banco IndexedDB `writer-v2-local` usa schema version 1 e tem stores para
+catálogo, documentos, assets, operações, lixeira, metadados e recuperação.
+A recuperação de emergência é escrita no IndexedDB e também mantém a cópia
+legada em `localStorage`; a leitura continua compatível com recuperações
+antigas.
 
-**Limitação desta etapa:** o Service Worker ainda não baixa a biblioteca nem
-faz cache de documentos; os dados de recuperação são armazenados no IndexedDB,
-mas a edição offline completa, a seleção explícita de projetos/posts, a lixeira
-e a sincronização manual com GitHub ainda não estão implementadas. A instalação
-também depende de servir o Writer em HTTPS (ou localhost no próprio dispositivo).
+A área de configurações exibe uma estimativa de uso/quota e o estado da
+persistência do armazenamento. O botão de persistência solicita ao navegador
+que proteja os dados contra limpeza automática, mas o navegador pode negar o
+pedido. Isso não substitui backups no GitHub.
+
+### Biblioteca offline seletiva (texto)
+
+No menu de um post existe **Salvar texto offline**. No menu de um projeto existe
+**Salvar textos do projeto offline**, que guarda o projeto e os documentos
+listados (capítulos e suplementos). As operações registram uma seleção local
+no IndexedDB e têm ação de remoção que não apaga o conteúdo remoto. A remoção é
+bloqueada quando há operações locais pendentes para os recursos selecionados.
+
+O cliente também mantém cópias das respostas JSON de catálogo e documentos já
+consultados. Assim, conteúdos previamente carregados podem ser reabertos sem
+rede. O salvamento offline atual cobre **atualizações de documentos existentes
+que já estejam em cache**; novas criações e exclusões offline ainda não são
+suportadas.
+
+**Importante:** a seleção atual é somente de texto/JSON. Imagens, banners e
+anexos binários ainda não são baixados recursivamente nem disponibilizados
+offline. Links externos também continuam dependendo da rede. A interface não
+deve ser tratada como tendo cópia offline completa de um projeto quando há
+recursos visuais ou anexos necessários.
+
+### Fila e sincronização manual
+
+Quando um documento existente e armazenado localmente é salvo sem conexão, o
+Writer atualiza a cópia IndexedDB e registra uma operação persistente. A fila
+sobrevive ao reload. A sincronização só começa quando o usuário aciona
+**Sincronizar pendências offline**; eventos de reconexão não iniciam commits.
+
+Para cada atualização, o Writer consulta o documento remoto e compara corpo e
+metadados com a versão-base local. Se houver divergência, não envia a alteração
+e guarda as duas versões como conflito. A configuração permite comparar os
+textos e escolher explicitamente **Manter local** ou **Usar remota**. A escolha
+local atualiza a base conhecida e exige nova sincronização; a escolha remota
+remove a operação divergente e atualiza a cópia local.
+
+Quando não há conflito, as alterações são enviadas ao servidor configurado.
+O fluxo de sincronização atual ainda utiliza o Hono local e o Git CLI da máquina
+para criar commit e push. A fila só é removida depois de confirmar essas
+operações; falhas mantêm os dados locais para nova tentativa.
+
+### Segurança e limitações
+
+- O módulo AES-GCM/PBKDF2 existente foi preservado; o cache guarda respostas
+  dos documentos protegidos na forma cifrada recebida do servidor.
+- O backend ainda é local: utiliza filesystem e Git CLI. Não há ainda provider
+  GitHub API para ambiente serverless, autenticação OAuth/GitHub App nem deploy
+  Vercel configurado.
+- A lixeira recuperável sincronizada, exclusão offline, criação offline,
+  movimentação/renomeação offline e uploads binários offline ainda não foram
+  implementados.
+- O PWA precisa ser servido em HTTPS (ou localhost no próprio dispositivo) para
+  instalação. O shell offline não substitui uma implantação cloud acessível
+  pelo tablet.
+- O Digital Garden continua independente: Markdown no GitHub e publicação
+  pelo workflow existente do GitHub Actions.
+
+### Verificações automatizadas
+
+O workflow de CI executa tipagem, testes de segurança, testes de navegador,
+E2E de recuperação e salvamento, validação do PWA offline, sincronização manual
+e conflito, build do Writer, build Astro e verificação de links. O `npm audit`
+do repositório ainda reporta vulnerabilidades em dependências existentes e
+bloqueia o gate final; consulte a execução atual do workflow antes de mesclar.
