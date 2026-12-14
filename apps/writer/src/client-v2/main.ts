@@ -722,22 +722,34 @@ async function synchronizeCloudOperations(
     return;
   }
 
+  const makeSyncPayload = () => JSON.stringify({
+    message: 'Writer: sincronização manual (' + ready.length + ' operação(ões))',
+    operations: ready.map((operation) => ({
+      id: operation.id,
+      type: operation.type,
+      path: operation.path,
+      baseSha: operation.baseSha,
+      url: operation.url,
+      body: operation.body,
+    })),
+  });
+  let syncPayload = makeSyncPayload();
+  while (new TextEncoder().encode(syncPayload).length > 3.5 * 1024 * 1024) {
+    const lastAsset = ready.map((operation, index) => operation.type === 'asset' ? index : -1).filter((index) => index >= 0).pop();
+    if (lastAsset === undefined) {
+      report('O lote de documentos excede o limite seguro de envio. Sincronize menos alterações por vez.', 'error');
+      return;
+    }
+    ready.splice(lastAsset, 1);
+    syncPayload = makeSyncPayload();
+  }
+
   let response: Response;
   try {
     response = await fetch('/api/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        message: 'Writer: sincronização manual (' + ready.length + ' documento(s))',
-        operations: ready.map((operation) => ({
-          id: operation.id,
-          type: operation.type,
-          path: operation.path,
-          baseSha: operation.baseSha,
-          url: operation.url,
-          body: operation.body,
-        })),
-      }),
+      body: syncPayload,
     });
   } catch (error) {
     report('Não foi possível conectar ao backend cloud. A fila local foi preservada: ' + formatError(error), 'error');
