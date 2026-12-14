@@ -782,7 +782,7 @@ app.post('/api/sync', async (c) => {
         : {};
 
       if (operation.type === 'asset') {
-        const isImage = /^(?:content\\/posts\\/[a-z0-9][a-z0-9-]{0,100}\\/[A-Za-z0-9._-]+|content\\/projects\\/[a-z0-9][a-z0-9-]{0,100}\\/(?:[A-Za-z0-9._-]+|(?:chapters|supplements)\\/[A-Za-z0-9._-]+))\\.(?:jpe?g|png|webp|gif|avif)$/i.test(path);
+        const isImage = /^(?:content\/posts\/[a-z0-9][a-z0-9-]{0,100}\/[A-Za-z0-9._-]+|content\/projects\/[a-z0-9][a-z0-9-]{0,100}\/(?:[A-Za-z0-9._-]+|(?:chapters|supplements)\/[A-Za-z0-9._-]+)|apps\/blog\/public\/projects\/[a-z0-9][a-z0-9-]{0,100}\/[A-Za-z0-9._-]+)\.(?:jpe?g|png|webp|gif|avif)$/i.test(path);
         const isDownload = /^apps\\/blog\\/public\\/downloads\\/[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/i.test(path);
         const encoded = typeof body.content === 'string' ? body.content : '';
         if ((!isImage && !isDownload) || !encoded || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
