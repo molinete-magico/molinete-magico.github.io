@@ -830,7 +830,7 @@ async function synchronizeOfflineChanges(): Promise<void> {
     return;
   }
 
-  if (backendMode === 'local' && operations.some((operation) => operation.type === 'create' || operation.type === 'delete')) {
+  if (backendMode === 'local' && operations.some((operation) => operation.type === 'create' || operation.type === 'delete' || operation.type === 'asset')) {
     report('Há operações da biblioteca cloud na fila. Retorne ao modo cloud para sincronizá-las; os dados foram preservados.', 'error');
     return;
   }
