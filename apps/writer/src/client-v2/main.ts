@@ -91,7 +91,7 @@ let offlineSaveQueued = false;
 interface OfflineSaveOperation {
   [key: string]: unknown;
   id: string;
-  type: 'create' | 'update' | 'delete';
+  type: 'create' | 'update' | 'delete' | 'asset';
   url: string;
   targetUrl: string;
   path: string;
@@ -642,6 +642,16 @@ async function synchronizeCloudOperations(
   for (const operation of operations) {
     if (operation.state === 'conflict') continue;
     if (operation.state === 'applied') continue;
+    if (operation.type === 'asset') {
+      if (!operation.path || typeof operation.body.content !== 'string') {
+        operation.state = 'failed';
+        operation.error = 'O arquivo pendente está incompleto. Selecione-o novamente.';
+        operation.updatedAt = Date.now();
+        await writeRecord('operations', operation);
+        failures += 1;
+      } else ready.push(operation);
+      continue;
+    }
     if (!operation.path || ((operation.type === 'update' || operation.type === 'delete') && !operation.baseSha)) {
       operation.state = 'failed';
       operation.error = 'A cópia local não contém a referência da versão remota. Baixe o documento novamente antes de sincronizar.';
@@ -738,6 +748,7 @@ async function synchronizeCloudOperations(
   if (!response.ok) {
     if (response.status === 409) {
       for (const operation of ready) {
+        if (operation.type === 'asset') continue;
         try {
           const remoteResponse = await fetch(operation.targetUrl, { cache: 'no-store' });
           if (!remoteResponse.ok) continue;
@@ -767,7 +778,7 @@ async function synchronizeCloudOperations(
   await Promise.all(completed.map((operation) => removeRecord('operations', operation.id)));
   await markTrashGroupsSynced(completed);
   for (const operation of ready) {
-    if (operation.type === 'delete') continue;
+    if (operation.type === 'delete' || operation.type === 'asset') continue;
     try {
       const remoteResponse = await fetch(operation.targetUrl, { cache: 'no-store' });
       if (remoteResponse.ok) {
@@ -2156,13 +2167,51 @@ async function prepareImageForUpload(file: File): Promise<File> {
     return new File([blob], base + '.webp', { type: 'image/webp', lastModified: Date.now() });
   } finally { bitmap.close(); }
 }
-async function uploadInlineImage(file: File) {
-  if (backendMode === 'cloud') {
-    status('Upload de imagens ainda não está disponível no modo cloud. Imagens já baixadas continuam funcionando offline.', 'warn');
-    return null;
+function safeUploadName(value: string): string {
+  const extension = value.match(/\\.[^.]+$/)?.[0].toLowerCase() ?? '';
+  const stem = value.replace(/\\.[^.]+$/, '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'arquivo';
+  return stem + extension;
+}
+async function fileBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   }
+  return btoa(binary);
+}
+async function queueCloudAsset(path: string, file: File): Promise<void> {
+  if (!file.size || file.size > 2 * 1024 * 1024) throw new Error('No modo cloud, cada arquivo pode ter até 2 MB.');
+  const operations = await listRecords<OfflineSaveOperation>('operations');
+  if (operations.some((item) => item.path === path && item.state !== 'applied')) throw new Error('Este arquivo já está na fila. Escolha outro nome.');
+  const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'asset-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+  const operation: OfflineSaveOperation = {
+    id, type: 'asset', url: '/api/asset', targetUrl: '/api/asset?path=' + encodeURIComponent(path),
+    path, baseSha: null, body: { content: await fileBase64(file), name: file.name, mime: file.type, size: file.size },
+    base: {}, state: 'pending', createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  await writeRecord('operations', operation);
+  status('Arquivo guardado neste dispositivo · aguardando sincronização manual', 'warn');
+}
+function cloudAssetPath(file: File): string {
+  const name = safeUploadName(file.name);
+  if (state.kind === 'post' && state.currentPost) return 'content/posts/' + state.currentPost.id + '/' + name;
+  if (state.kind === 'project' && state.currentProject) return 'content/projects/' + state.currentProject.id + '/' + name;
+  if (state.currentDoc) {
+    const folder = state.currentDoc.kind === 'chapter' ? 'chapters' : state.currentDoc.kind === 'supplement' ? 'supplements' : '';
+    return 'content/projects/' + state.currentDoc.projectId + '/' + (folder ? folder + '/' : '') + name;
+  }
+  throw new Error('Abra um post ou documento antes de enviar um arquivo.');
+}
+async function uploadInlineImage(file: File) {
   try {
     const prepared = await prepareImageForUpload(file);
+    if (backendMode === 'cloud') {
+      const name = safeUploadName(prepared.name);
+      await queueCloudAsset(cloudAssetPath(prepared), prepared);
+      return { name, alt: name.replace(/\\.[^.]+$/, '').replace(/[-_]/g, ' ') };
+    }
     const form = new FormData(); form.append('file', prepared);
     if (state.kind === 'post' && state.currentPost) {
       return await api<{name: string; alt: string}>('POST', '/api/post/' + encodeURIComponent(state.currentPost.id) + '/image', form);
@@ -2182,10 +2231,6 @@ async function uploadInlineImage(file: File) {
 }
 
 async function uploadAttachment(file: File) {
-  if (backendMode === 'cloud') {
-    status('Upload de anexos ainda não está disponível no modo cloud.', 'warn');
-    return;
-  }
   if (!state.kind) return;
   if (state.currentProject?.file.access || state.currentDoc?.file.encryption) {
     status('Arquivos anexados são públicos no site e não podem ser adicionados a projetos protegidos.', 'error');
@@ -2207,7 +2252,15 @@ async function uploadAttachment(file: File) {
     } else return;
     form.append('scope', scope); form.append('id', id);
     status('Enviando arquivo…', 'warn');
-    const saved = await api<{ name: string; downloadName: string; url: string }>('POST', '/api/attachment', form);
+    let saved: { name: string; downloadName: string; url: string };
+    if (backendMode === 'cloud') {
+      const downloadName = safeUploadName(file.name);
+      const uniqueName = Date.now() + '-' + downloadName;
+      await queueCloudAsset('apps/blog/public/downloads/' + uniqueName, file);
+      saved = { name: uniqueName, downloadName: file.name, url: '/downloads/' + uniqueName };
+    } else {
+      saved = await api<{ name: string; downloadName: string; url: string }>('POST', '/api/attachment', form);
+    }
     const label = await askText('Link do arquivo', 'Texto que aparecerá no post', 'Baixar ' + saved.downloadName);
     if (label === null) {
       status('Arquivo enviado, mas o link não foi inserido no texto.', 'warn');
@@ -2262,12 +2315,20 @@ async function removeProjectBanner() {
 async function uploadBanner(event: Event) {
   const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file || !state.currentPost) return;
   try {
-    const form = new FormData(); form.append('file', await prepareImageForUpload(file));
-    await api('POST', '/api/post/' + encodeURIComponent(state.currentPost.id) + '/banner', form);
+    const prepared = await prepareImageForUpload(file);
+    if (backendMode === 'cloud') {
+      const extension = prepared.name.match(/\\.[^.]+$/)?.[0] ?? '.webp';
+      const name = 'banner' + extension.toLowerCase();
+      await queueCloudAsset('content/posts/' + state.currentPost.id + '/' + name, new File([prepared], name, { type: prepared.type }));
+    } else {
+      const form = new FormData(); form.append('file', prepared);
+      await api('POST', '/api/post/' + encodeURIComponent(state.currentPost.id) + '/banner', form);
+    }
     state.bannerAvailable = true;
     const preview = $('#post-banner-preview') as HTMLImageElement;
-    preview.src = '/api/post-banner?post=' + encodeURIComponent(state.currentPost.id) + '&v=' + Date.now(); preview.hidden = false; ($('#remove-post-banner') as HTMLButtonElement).hidden = false;
-    markDirty(); status('Banner enviado; salve para registrar o enquadramento');
+    preview.src = backendMode === 'cloud' ? URL.createObjectURL(prepared) : '/api/post-banner?post=' + encodeURIComponent(state.currentPost.id) + '&v=' + Date.now();
+    preview.hidden = false; ($('#remove-post-banner') as HTMLButtonElement).hidden = false;
+    markDirty(); status(backendMode === 'cloud' ? 'Banner guardado localmente; sincronize para publicá-lo.' : 'Banner enviado; salve para registrar o enquadramento');
   }
   catch (err) { status(formatError(err), 'error'); }
   finally { input.value = ''; }
@@ -2275,14 +2336,28 @@ async function uploadBanner(event: Event) {
 async function uploadProjectCover(event: Event) {
   const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file || !state.currentProject) return;
   try {
-    const form = new FormData(); form.append('file', await prepareImageForUpload(file));
-    const result = await api<{cover: string}>('POST', '/api/project/' + encodeURIComponent(state.currentProject.id) + '/banner', form);
-    ($('#project-cover') as HTMLInputElement).value = result.cover;
+    const prepared = await prepareImageForUpload(file);
+    const extension = prepared.name.match(/\\.[^.]+$/)?.[0] ?? '.webp';
+    const name = 'banner' + extension.toLowerCase();
+    let cover: string;
+    if (backendMode === 'cloud') {
+      const projectId = state.currentProject.id;
+      const stored = new File([prepared], name, { type: prepared.type });
+      await queueCloudAsset('content/projects/' + projectId + '/' + name, stored);
+      await queueCloudAsset('apps/blog/public/projects/' + projectId + '/' + name, stored);
+      cover = '/projects/' + projectId + '/' + name;
+      ($('#project-banner-preview') as HTMLImageElement).src = URL.createObjectURL(prepared);
+    } else {
+      const form = new FormData(); form.append('file', prepared);
+      const result = await api<{cover: string}>('POST', '/api/project/' + encodeURIComponent(state.currentProject.id) + '/banner', form);
+      cover = result.cover;
+      const previewName = cover.split('/').pop() || name;
+      ($('#project-banner-preview') as HTMLImageElement).src = '/api/project-image?project=' + encodeURIComponent(state.currentProject.id) + '&name=' + encodeURIComponent(previewName) + '&v=' + Date.now();
+    }
+    ($('#project-cover') as HTMLInputElement).value = cover;
     const preview = $('#project-banner-preview') as HTMLImageElement;
-    const name = result.cover.split('/').pop() || 'banner.webp';
-    preview.src = '/api/project-image?project=' + encodeURIComponent(state.currentProject.id) + '&name=' + encodeURIComponent(name) + '&v=' + Date.now();
     preview.hidden = false; ($('#remove-project-banner') as HTMLButtonElement).hidden = false; state.currentProject.file.bannerPosition = String(($('#project-banner-position') as HTMLInputElement).value) + '%';
-    markDirty(); status('Banner do projeto enviado');
+    markDirty(); status(backendMode === 'cloud' ? 'Banner guardado localmente; sincronize para publicá-lo.' : 'Banner do projeto enviado');
   } catch (err) { status(formatError(err), 'error'); }
   finally { input.value = ''; }
 }
