@@ -20,7 +20,7 @@ function storageRemove(key: string): void {
   if (key === 'writer-v2-recovery') void clearRecoveryRecord().catch(() => { /* localStorage remains the fallback */ });
 }
 const app = $('#app')!;
-let backendMode: 'local' | 'cloud' = 'local';
+let backendMode: 'local' | 'cloud' = storageGet('writer-v2-backend-mode') === 'cloud' ? 'cloud' : 'local';
 const state: {
   posts: PostListItem[]; projects: ProjectListItem[]; currentPost: Post | null;
   currentProject: Project | null; currentDoc: ProjectDocument | null;
@@ -2162,6 +2162,7 @@ async function loadBackendMode(): Promise<void> {
     if (!response.ok) return;
     const settings = await response.json() as { mode?: string };
     backendMode = settings.mode === 'cloud' ? 'cloud' : 'local';
+    storageSet('writer-v2-backend-mode', backendMode);
   } catch {
     // A cached offline session can still open the app; failed writes queue locally.
   }
