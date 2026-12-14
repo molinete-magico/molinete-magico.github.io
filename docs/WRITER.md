@@ -239,7 +239,11 @@ removida depois da confirmação da operação remota.
 ### Segurança e limitações
 
 - O módulo AES-GCM/PBKDF2 existente foi preservado; o cache guarda respostas
-  dos documentos protegidos na forma cifrada recebida do servidor.
+  dos documentos protegidos na forma cifrada recebida do servidor. Documentos
+  sem proteção própria ficam em texto legível no IndexedDB do perfil do navegador:
+  o PWA não aplica criptografia automática a todo o conteúdo armazenado offline.
+  Em dispositivos compartilhados, proteja a conta e o acesso ao sistema; a sessão
+  offline permite reabrir cópias já baixadas sem consultar o servidor.
 - O modo cloud usa `cloud-app.ts` e `GitHubAppProvider`; o modo local continua
   usando filesystem e Git CLI. O frontend não recebe tokens GitHub: o backend
   troca a autenticação OAuth por uma sessão `HttpOnly/Secure/SameSite` e usa
