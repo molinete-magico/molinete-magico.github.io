@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import yaml from 'js-yaml';
 import type {
   Post,
@@ -919,6 +920,46 @@ app.post('/api/git/push', (c) => c.json({
 }, 409));
 
 app.post('/api/workspace', (c) => c.json({ error: 'O workspace local não pode ser alterado no modo cloud.' }, 403));
+
+
+async function serveWriterStatic(c: Parameters<Parameters<typeof app.get>[1]>[0], file: string) {
+  const contentTypes: Record<string, string> = {
+    html: 'text/html; charset=utf-8',
+    js: 'text/javascript; charset=utf-8',
+    css: 'text/css; charset=utf-8',
+    svg: 'image/svg+xml',
+    webmanifest: 'application/manifest+json',
+  };
+  try {
+    const bytes = await readFile('public/' + file);
+    const extension = file.split('.').pop() ?? '';
+    const headers = new Headers({
+      'Content-Type': contentTypes[extension] ?? 'application/octet-stream',
+      'Cache-Control': file.endsWith('.html') || file === 'service-worker.js'
+        ? 'no-cache'
+        : 'public, max-age=300',
+    });
+    if (file === 'service-worker.js') headers.set('Service-Worker-Allowed', '/');
+    return new Response(bytes, { headers });
+  } catch {
+    return c.json({ error: 'Arquivo estático do Writer não encontrado.' }, 404);
+  }
+}
+
+app.get('/', (c) => serveWriterStatic(c, 'index.html'));
+app.get('/index.html', (c) => serveWriterStatic(c, 'index.html'));
+app.get('/v2', (c) => serveWriterStatic(c, 'v2/index.html'));
+app.get('/v2/', (c) => serveWriterStatic(c, 'v2/index.html'));
+app.get('/v2/*', (c) => {
+  const asset = c.req.path.slice('/v2/'.length);
+  if (!asset || asset.includes('..') || asset.includes('\\')) {
+    return c.json({ error: 'Caminho estático inválido.' }, 400);
+  }
+  return serveWriterStatic(c, 'v2/' + asset);
+});
+app.get('/writer.webmanifest', (c) => serveWriterStatic(c, 'writer.webmanifest'));
+app.get('/writer-icon.svg', (c) => serveWriterStatic(c, 'writer-icon.svg'));
+app.get('/service-worker.js', (c) => serveWriterStatic(c, 'service-worker.js'));
 
 app.notFound((c) => c.json({ error: 'Rota do Writer cloud não encontrada.' }, 404));
 app.onError((error, c) => {
