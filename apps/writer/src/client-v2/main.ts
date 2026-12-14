@@ -2342,7 +2342,7 @@ async function uploadBanner(event: Event) {
     if (backendMode === 'cloud') {
       const extension = prepared.name.match(/\.[^.]+$/)?.[0] ?? '.webp';
     const name = (backendMode === 'cloud' ? 'banner-' + Date.now() : 'banner') + extension.toLowerCase();
-      const folder = state.currentPost.path.endsWith('/index.md') ? 'content/posts/' + state.currentPost.id : 'content/posts';
+      const folder = 'content/posts/' + state.currentPost.id;
       await queueCloudAsset(folder + '/' + name, new File([prepared], name, { type: prepared.type }));
     } else {
       const form = new FormData(); form.append('file', prepared);
