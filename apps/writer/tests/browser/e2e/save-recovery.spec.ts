@@ -447,11 +447,9 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
         typeof input === 'string' ? input : input instanceof Request ? input.url : String(input),
         window.location.href,
       );
-      if (
-        requestUrl.pathname === '/api/settings' &&
-        !localStorage.getItem('writer-e2e-cloud-settings-injected')
-      ) {
-        localStorage.setItem('writer-e2e-cloud-settings-injected', '1');
+      // Simulate the Vercel backend whenever online. Once the context enters
+      // airplane mode, the request is allowed to fail so the stored mode is used.
+      if (requestUrl.pathname === '/api/settings' && navigator.onLine) {
         return new Response(JSON.stringify({
           mode: 'cloud',
           workspace: { root: null, contentRoot: 'content' },
