@@ -1569,6 +1569,14 @@ async function cacheProjectOfflineAssets(project: Project, docs: ProjectDocument
     }
   }
 
+  const projectRefs = localMarkdownImageNames(project.body);
+  external += projectRefs.external;
+  for (const name of projectRefs.names) {
+    const query = new URLSearchParams({ project: project.id, name });
+    const key = await cacheOfflineAsset('/api/project-image?' + query.toString());
+    if (key) keys.push(key);
+  }
+
   for (const doc of docs) {
     // Encrypted bodies intentionally remain encrypted in IndexedDB; their
     // image references cannot be inspected until the user unlocks the text.

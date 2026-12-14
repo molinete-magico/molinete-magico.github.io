@@ -260,7 +260,7 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
     const registration = await navigator.serviceWorker.ready;
     const manifest = await fetch('/writer.webmanifest').then((response) => response.json());
     const keys = await caches.keys();
-    const cache = await caches.open('writer-v2-shell-v1');
+    const cache = await caches.open('writer-v2-shell-v2');
     const cachedShell = await Promise.all(
       ['/v2', '/v2/client.js', '/v2/client.css'].map(async (url) => Boolean(await cache.match(url))),
     );
@@ -268,7 +268,7 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
       active: Boolean(registration.active),
       manifestStart: manifest.start_url,
       manifestDisplay: manifest.display,
-      cacheExists: keys.includes('writer-v2-shell-v1'),
+      cacheExists: keys.includes('writer-v2-shell-v2'),
       cachedShell,
     };
   });

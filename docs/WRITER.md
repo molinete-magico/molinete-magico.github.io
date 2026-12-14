@@ -206,11 +206,12 @@ rede. O salvamento offline atual cobre **atualizações de documentos existentes
 que já estejam em cache**; novas criações e exclusões offline ainda não são
 suportadas.
 
-**Importante:** a seleção atual é somente de texto/JSON. Imagens, banners e
-anexos binários ainda não são baixados recursivamente nem disponibilizados
-offline. Links externos também continuam dependendo da rede. A interface não
-deve ser tratada como tendo cópia offline completa de um projeto quando há
-recursos visuais ou anexos necessários.
+**Importante:** a seleção também baixa imagens locais referenciadas por posts,
+capítulos e suplementos, além do banner conhecido do post e da capa/imagens do
+projeto. Os binários ficam como `Blob` no IndexedDB, com MIME type e bytes
+originais preservados (por exemplo, GIF continua sendo GIF). Anexos de download,
+imagens externas e demais recursos externos ainda não são baixados de forma
+recursiva; esses links continuam dependendo da rede.
 
 ### Fila e sincronização manual
 
