@@ -629,7 +629,8 @@ async function resolveOfflineConflict(
 }
 
 function normalizeCloudOperation(operation: OfflineSaveOperation): boolean {
-  const rawType = String((operation as unknown as { type?: unknown }).type ?? '').toLowerCase();
+  const legacy = operation as unknown as { type?: unknown; action?: unknown; operation?: unknown };
+  const rawType = String(legacy.type ?? legacy.action ?? legacy.operation ?? '').toLowerCase();
   if (['create', 'update', 'delete', 'asset'].includes(rawType)) return true;
   const body = operation.body && typeof operation.body === 'object' ? operation.body : {};
   const route = String(operation.url ?? '');
@@ -638,7 +639,8 @@ function normalizeCloudOperation(operation: OfflineSaveOperation): boolean {
   if ((route === '/api/asset' || route.startsWith('/api/asset?') || operation.targetUrl.startsWith('/api/asset?')) && typeof body.content === 'string') inferred = 'asset';
   else if (operation.trashId || ['remove', 'trash', 'delete-file', 'delete_file'].includes(rawType)) inferred = 'delete';
   else if (['restore', 'restore-file', 'restore_file', 'insert', 'new', 'create-file', 'create_file'].includes(rawType)) inferred = operation.baseSha ? 'update' : 'create';
-  else if (['save', 'publish', 'write', 'upsert', 'mutation', 'update-file', 'update_file'].includes(rawType) ||
+  else if (['save', 'publish', 'write', 'upsert', 'mutation', 'update-file', 'update_file',
+    'insert', 'new', 'create-file', 'create_file', 'post', 'project', 'document'].includes(rawType) ||
     ['/api/post/save', '/api/project/save', '/api/project-document/save'].includes(route)) inferred = operation.baseSha ? 'update' : 'create';
   if (!inferred) return false;
   operation.type = inferred;
