@@ -822,7 +822,7 @@ test('PWA caches the Writer V2 shell and reopens the library without a network c
   await expect(cachedPost).toBeVisible();
   await cachedPost.click();
   await expect(page.locator('.block-editor-canvas')).toContainText('Texto original.');
-  await expect(page.locator('#publish-document')).toHaveText('Preparar sincronização');
+  await expect(page.locator('#publish-document')).toHaveText('Publicar e sincronizar');
 });
 
 
