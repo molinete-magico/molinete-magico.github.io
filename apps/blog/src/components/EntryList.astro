@@ -33,11 +33,11 @@ function getBanner(entry: PostEntry) {
     const folderIndex = normalizedFile.lastIndexOf(folderSuffix);
     if (folderIndex < 0) return false;
     const filename = normalizedFile.slice(folderIndex + folderSuffix.length);
-    return /^banner(?:-\\d+)?\\.(?:webp|png|jpe?g|gif|avif)$/i.test(filename);
+    return /^banner(?:-\d+)?\.(?:webp|png|jpe?g|gif|avif)$/i.test(filename);
   });
   candidates.sort(([left], [right]) => {
     const timestamp = (file: string) => {
-      const match = /\\/banner-(\\d+)\\./i.exec(file.replaceAll('\\\\', '/'));
+      const match = /\/banner-(\d+)\./i.exec(file.replaceAll('\\', '/'));
       return match ? Number(match[1]) : 0;
     };
     return timestamp(right) - timestamp(left);
