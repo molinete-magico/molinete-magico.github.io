@@ -810,7 +810,7 @@ async function synchronizeCloudOperations(
           const remote = await remoteResponse.json() as Record<string, unknown>;
           if (!sameRemoteDocument(remote, operation.base)) {
             operation.state = 'conflict';
-            operation.error = 'O documento mudou remotamente durante a sincronização.';
+            operation.error = result.error || 'O documento mudou remotamente durante a sincronização.';
             operation.remoteSnapshot = remote;
             operation.updatedAt = Date.now();
             await writeRecord('operations', operation);
@@ -820,6 +820,16 @@ async function synchronizeCloudOperations(
           // The queued local version is kept unchanged when remote verification fails.
         }
       }
+    }
+    // Persist the backend's actual rejection on every operation that remains
+    // pending. Otherwise synchronizeCloudQueueNow can only show a generic
+    // "GitHub did not confirm" message and hide the actionable HTTP error.
+    for (const operation of ready) {
+      if (operation.state === 'conflict') continue;
+      operation.state = 'failed';
+      operation.error = result.error || ('O backend recusou a sincronização (HTTP ' + response.status + ').');
+      operation.updatedAt = Date.now();
+      await writeRecord('operations', operation);
     }
     await renderOfflineConflicts();
     report(
