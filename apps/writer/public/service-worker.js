@@ -1,8 +1,9 @@
 // Writer V2 remains installable, but its application shell and content are online-only.
 // Deliberately do not cache pages, API responses, media, or assets. IndexedDB is
 // not touched here: older local recovery records remain available to the client.
-self.addEventListener('install', () => {
-  // Let the browser activate the worker after existing Writer tabs are closed.
+// Activate updates immediately so an old installed PWA cannot keep serving an old client.
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {
