@@ -765,6 +765,32 @@ app.post('/api/git/check', async (c) => {
   }
 });
 
+type CloudOperationType = 'update' | 'create' | 'delete' | 'asset';
+
+function normalizeIncomingCloudOperation(operation: Record<string, unknown>): CloudOperationType | null {
+  const rawType = String(operation.type ?? operation.action ?? operation.operation ?? '').trim().toLowerCase();
+  const body = operation.body && typeof operation.body === 'object'
+    ? operation.body as Record<string, unknown>
+    : {};
+  const route = String(operation.url ?? operation.route ?? '');
+  const hasBase = typeof operation.baseSha === 'string' && operation.baseSha.length > 0;
+
+  if (rawType === 'update' || rawType === 'create' || rawType === 'delete' || rawType === 'asset') return rawType;
+  if (['remove', 'trash', 'delete-file', 'delete_file', 'remove-file', 'remove_file'].includes(rawType)) return 'delete';
+  if (['upload', 'file-upload', 'file_upload', 'binary', 'create-asset', 'create_asset'].includes(rawType)) return 'asset';
+  if (['save', 'publish', 'write', 'upsert', 'mutation', 'update-file', 'update_file',
+    'insert', 'new', 'create-file', 'create_file', 'post', 'project', 'document'].includes(rawType)) {
+    return hasBase ? 'update' : 'create';
+  }
+  if (operation.trashId && (route.startsWith('/api/post/') || route.startsWith('/api/project') ||
+      route.startsWith('/api/project-document'))) return 'delete';
+  if (['/api/post/save', '/api/project/save', '/api/project-document/save'].includes(route)) {
+    return hasBase ? 'update' : 'create';
+  }
+  if (typeof body.content === 'string' && (rawType === '' || rawType === 'file')) return 'asset';
+  return null;
+}
+
 app.post('/api/sync', async (c) => {
   try {
     const contentLength = Number(c.req.header('content-length') ?? 0);
@@ -783,10 +809,15 @@ app.post('/api/sync', async (c) => {
     const writes = [];
     let totalBytes = 0;
 
-    for (const operation of payload.operations) {
-      if (operation.type !== 'update' && operation.type !== 'create' && operation.type !== 'delete' && operation.type !== 'asset') {
-        return c.json({ error: 'Tipo de operação cloud não suportado.' }, 422);
+    for (const rawOperation of payload.operations) {
+      const normalizedType = normalizeIncomingCloudOperation(rawOperation);
+      if (!normalizedType) {
+        const receivedType = String(rawOperation.type ?? rawOperation.action ?? rawOperation.operation ?? 'ausente');
+        return c.json({
+          error: 'Tipo de operação cloud não suportado: "' + receivedType + '". A operação foi preservada; nenhum arquivo foi enviado.',
+        }, 422);
       }
+      const operation = { ...rawOperation, type: normalizedType } as Record<string, unknown> & { type: CloudOperationType };
       const path = validateRepositoryPath(String(operation.path ?? ''));
       const baseSha = typeof operation.baseSha === 'string' ? operation.baseSha : null;
       const existing = await gh.readFile(path, snapshot);
