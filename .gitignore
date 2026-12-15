@@ -10,6 +10,7 @@ apps/blog/.astro/
 
 # Writer
 apps/writer/dist/
+
 apps/writer/.esbuild-cache/
 
 # Sistema

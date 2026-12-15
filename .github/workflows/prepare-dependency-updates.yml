@@ -1,0 +1,67 @@
+name: Prepare safe dependency updates
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/writer-pwa-offline
+    paths:
+      - .github/workflows/prepare-dependency-updates.yml
+      - package.json
+      - apps/writer/package.json
+      - apps/blog/package.json
+
+permissions:
+  contents: write
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Resolve patched dependency versions within declared ranges
+        id: audit-fix
+        continue-on-error: true
+        run: |
+          npm install --package-lock-only --ignore-scripts
+          npm update --workspaces --include-workspace-root
+          npm install --package-lock-only --ignore-scripts
+      - name: Verify clean dependency installation
+        run: npm ci
+      - name: Capture audit report
+        if: always()
+        run: npm audit --json > audit-report.json || true
+      - name: Enforce zero dependency advisories
+        id: audit-gate
+        run: npm audit --audit-level=moderate
+      - name: Commit audited lockfile to the feature branch
+        if: success() && steps.audit-gate.outcome == 'success'
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "The lockfile is already current."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore(deps): commit clean audited lockfile"
+            git push origin HEAD:feat/writer-pwa-offline
+          fi
+      - name: Upload dependency resolution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: writer-dependency-resolution
+          path: |
+            package.json
+            package-lock.json
+            apps/writer/package.json
+            apps/blog/package.json
+            audit-report.json
+          if-no-files-found: error
+          retention-days: 3

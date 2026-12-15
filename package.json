@@ -13,6 +13,14 @@
     "test:writer": "npm run test --workspace=apps/writer",
     "check:site": "node scripts/check-built-site.mjs",
     "test:writer:browser": "npm run test:browser --workspace=apps/writer",
-    "test:writer:e2e": "npm run test:e2e --workspace=apps/writer"
-  }
+    "test:writer:e2e": "npm run test:e2e --workspace=apps/writer",
+    "build:writer:vercel": "npm run build:vercel --workspace=apps/writer"
+  },
+  "overrides": {
+    "svgo": {
+      "css-select": "^7.0.0",
+      "css-what": "^8.1.0"
+    }
+  },
+  "type": "module"
 }

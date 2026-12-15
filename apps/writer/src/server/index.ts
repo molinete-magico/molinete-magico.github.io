@@ -59,6 +59,25 @@ function clientAsset(filename: string, contentType: string) {
 
 const app = new Hono();
 
+const writerPwaManifest = "{\n  \"id\": \"/v2\",\n  \"name\": \"Writer · Molinas\",\n  \"short_name\": \"Writer\",\n  \"description\": \"Biblioteca pessoal de escrita e publicação.\",\n  \"start_url\": \"/v2\",\n  \"scope\": \"/\",\n  \"display\": \"standalone\",\n  \"background_color\": \"#171b1c\",\n  \"theme_color\": \"#171b1c\",\n  \"icons\": [\n    {\n      \"src\": \"/writer-icon.svg\",\n      \"sizes\": \"any\",\n      \"type\": \"image/svg+xml\",\n      \"purpose\": \"any maskable\"\n    }\n  ]\n}";
+const writerPwaIcon = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">\n  <rect width=\"512\" height=\"512\" rx=\"104\" fill=\"#171b1c\"/>\n  <path d=\"M142 112h178l50 50v238H142z\" fill=\"none\" stroke=\"#d9dedb\" stroke-width=\"22\" stroke-linejoin=\"round\"/>\n  <path d=\"M320 112v58h54M190 232h132M190 284h132M190 336h88\" fill=\"none\" stroke=\"#81a89d\" stroke-width=\"20\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n</svg>";
+const writerPwaServiceWorker = "// Installable PWA, online-only: never cache the shell, API, or media.\\nself.addEventListener('install', (event) => { event.waitUntil(self.skipWaiting()); });\\nself.addEventListener('activate', (event) => {\\n  event.waitUntil((async () => {\\n    const keys = await caches.keys();\\n    await Promise.all(keys.filter((key) => key.startsWith('writer-v2-shell-')).map((key) => caches.delete(key)));\\n    await self.clients.claim();\\n  })());\\n});\\n"
+
+app.get('/writer.webmanifest', (c) => c.body(writerPwaManifest, 200, {
+  'Content-Type': 'application/manifest+json; charset=utf-8',
+  'Cache-Control': 'no-cache',
+}));
+app.get('/writer-icon.svg', (c) => c.body(writerPwaIcon, 200, {
+  'Content-Type': 'image/svg+xml; charset=utf-8',
+  'Cache-Control': 'public, max-age=86400',
+}));
+app.get('/service-worker.js', (c) => c.body(writerPwaServiceWorker, 200, {
+  'Content-Type': 'text/javascript; charset=utf-8',
+  'Cache-Control': 'no-cache',
+  'Service-Worker-Allowed': '/',
+}));
+
+
 // The Writer is a local desktop tool with filesystem and Git privileges.
 // Never enable wildcard CORS here. Reject browser requests whose Origin is
 // not the same loopback origin as the request Host (including simple form posts).
@@ -176,12 +195,23 @@ app.get('/v2', (c) => c.html(`<!doctype html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#171b1c" />
   <title>Writer · Biblioteca e editor</title>
+  <link rel="manifest" href="/writer.webmanifest" />
+  <link rel="icon" href="/writer-icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/v2/client.css" />
 </head>
 <body>
   <div id="app"></div>
   <script type="module" src="/v2/client.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
+          .catch((error) => console.warn('[Writer PWA] Não foi possível registrar o Service Worker:', error));
+      });
+    }
+  </script>
 </body>
 </html>`));
 app.get('/v2/client.js', (c) => {

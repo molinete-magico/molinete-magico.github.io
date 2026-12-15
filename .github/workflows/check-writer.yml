@@ -14,7 +14,7 @@ on:
       - ".github/workflows/check-writer.yml"
       - ".github/workflows/deploy-blog.yml"
   push:
-    branches: [feat/writer-projects, feat/writer-block-editor-overhaul]
+    branches: [feat/writer-projects, feat/writer-block-editor-overhaul, feat/writer-pwa-offline]
     paths:
       - "apps/writer/**"
       - "apps/blog/**"
@@ -87,6 +87,17 @@ jobs:
 
       - name: Build Writer
         run: npm run build --workspace=apps/writer
+
+      - name: Build Vercel Writer shell
+        run: |
+          npm run build:writer:vercel
+          test -s public/index.html
+          test -s public/v2/index.html
+          test -s public/v2/client.js
+          test -s public/v2/client.css
+          test -s public/service-worker.js
+          test -s public/writer.webmanifest
+          rm -rf public
 
       - name: Build blog
         env:

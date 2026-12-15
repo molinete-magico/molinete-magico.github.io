@@ -27,7 +27,11 @@ await writeFile(resolve(postFolder, 'index.md'), [
   '',
   'Texto original.',
   '',
+  '![GIF de teste](tiny.gif)',
+  '',
 ].join('\n'), 'utf8');
+
+await writeFile(resolve(postFolder, 'tiny.gif'), Buffer.from('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=', 'base64'));
 
 await build({
   entryPoints: [resolve(here, '../../src/client-v2/main.ts')],

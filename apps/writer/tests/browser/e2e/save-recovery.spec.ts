@@ -25,15 +25,41 @@ test('recovers unsaved edits after reload and reopening the same post', async ({
   await openTestPost(page);
   await placeCaretAtEnd(page);
   await page.keyboard.type(' recuperação local');
-  await page.waitForFunction(() => {
+  await page.waitForFunction(async () => {
     const raw = localStorage.getItem('writer-v2-recovery');
-    return Boolean(raw && JSON.parse(raw).body?.includes('recuperação local'));
-  }, { timeout: 5000 });
+    if (!raw || !JSON.parse(raw).body?.includes('recuperação local')) return false;
+    return await new Promise<boolean>((resolve) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onerror = () => resolve(false);
+      request.onsuccess = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains('recovery')) {
+          database.close();
+          resolve(false);
+          return;
+        }
+        const transaction = database.transaction('recovery', 'readonly');
+        const get = transaction.objectStore('recovery').get('active');
+        get.onsuccess = () => {
+          const value = get.result?.value as { body?: string } | undefined;
+          database.close();
+          resolve(Boolean(value?.body?.includes('recuperação local')));
+        };
+        get.onerror = () => {
+          database.close();
+          resolve(false);
+        };
+      };
+    });
+  }, { timeout: 10_000 });
 
+  // Remove the legacy copy and prove that IndexedDB alone can restore the edit.
+  await page.evaluate(() => localStorage.removeItem('writer-v2-recovery'));
   await page.reload();
   await expect(page.locator('[data-kind="post"][data-id="e2e-post"]')).toBeVisible();
   await page.locator('[data-kind="post"][data-id="e2e-post"]').click();
   await expect(page.locator('.block-editor-canvas')).toContainText('recuperação local');
+  await expect(page.locator('.block-editor-canvas')).not.toContainText('texto legado antigo');
   await expect(page.locator('#status-line')).toContainText('não salvas');
 });
 
@@ -119,4 +145,139 @@ test('selection toolbar appears for selected text and formats it as Markdown', a
   await expect(toolbar).toBeVisible();
   await toolbar.getByRole('button', { name: 'Negrito' }).click();
   await expect(canvas.locator('b, strong')).toHaveText('selected');
+});
+
+
+test('cloud saves synchronize immediately and leave no queued operation', async ({ page }) => {
+  let syncPayload: Record<string, unknown> | null = null;
+  await page.route('**/api/settings', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+  }));
+  await page.route('**/api/sync', async (route) => {
+    syncPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, commitSha: 'online-save-commit' }),
+    });
+  });
+
+  await page.route('**/api/post/e2e-post', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const post = await response.json() as Record<string, unknown>;
+    post._sha = 'e2e-cloud-base-sha';
+    await route.fulfill({ response, json: post });
+  });
+  await openTestPost(page);
+  await placeCaretAtEnd(page);
+  await page.keyboard.type(' salvo online');
+  await page.locator('#save-document').click();
+  await expect(page.locator('#status-line')).toContainText('sincronizado com o GitHub', { timeout: 10_000 });
+  expect(syncPayload).not.toBeNull();
+  const operations = syncPayload!.operations as Array<Record<string, unknown>>;
+  expect(operations).toHaveLength(1);
+  expect(operations[0].type).toBe('update');
+  expect((operations[0].body as Record<string, unknown>).body).toContain('salvo online');
+
+  const remaining = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const records = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return records;
+  });
+  expect(remaining).toHaveLength(0);
+});
+
+test('cloud mode refuses offline saves without queueing new operations and preserves editor recovery', async ({ page }) => {
+  await page.route('**/api/settings', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+  }));
+  await openTestPost(page);
+  await page.context().setOffline(true);
+  await placeCaretAtEnd(page);
+  await page.keyboard.type(' edição que precisa de conexão');
+  await page.locator('#save-document').click();
+  await expect(page.locator('#status-line')).toContainText('online', { timeout: 10_000 });
+  await expect(page.locator('.block-editor-canvas')).toContainText('edição que precisa de conexão');
+
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('writer-v2-recovery')))
+    .toContain('edição que precisa de conexão');
+  const recovery = await page.evaluate(() => localStorage.getItem('writer-v2-recovery'));
+  expect(recovery).toContain('edição que precisa de conexão');
+  const operations = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('writer-v2-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('operations', 'readonly').objectStore('operations').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return rows;
+  });
+  expect(operations).toHaveLength(0);
+});
+
+test('cloud attachments synchronize immediately as binary assets', async ({ page }) => {
+  let syncPayload: Record<string, unknown> | null = null;
+  const fileBytes = Buffer.from('<!doctype html><title>Guia</title><p>Arquivo de teste</p>', 'utf8');
+  await page.route('**/api/settings', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ mode: 'cloud', workspace: { root: null, contentRoot: 'content' } }),
+  }));
+  await page.route('**/api/sync', async (route) => {
+    syncPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, commitSha: 'asset-online-commit' }),
+    });
+  });
+
+  await openTestPost(page);
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('#attach-file').click(),
+  ]);
+  await chooser.setFiles({ name: 'manual.html', mimeType: 'text/html', buffer: fileBytes });
+  await page.locator('#text-dialog-value').fill('Baixar guia');
+  await page.locator('#text-dialog-form button[type="submit"]').click();
+  await expect(page.locator('.block-editor-canvas')).toContainText('Baixar guia');
+  expect(syncPayload).not.toBeNull();
+  const operations = syncPayload!.operations as Array<Record<string, unknown>>;
+  expect(operations).toHaveLength(1);
+  expect(operations[0].type).toBe('asset');
+  expect((operations[0].body as Record<string, unknown>).content).toBe(fileBytes.toString('base64'));
+});
+
+test('PWA remains installable but does not cache the application shell for offline use', async ({ page }) => {
+  await page.goto('/v2');
+  await expect(page.locator('#v2-main')).toBeVisible();
+  const pwa = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const manifest = await fetch('/writer.webmanifest').then((response) => response.json());
+    const keys = await caches.keys();
+    return {
+      active: Boolean(registration.active),
+      manifestStart: manifest.start_url,
+      manifestDisplay: manifest.display,
+      writerCaches: keys.filter((key) => key.startsWith('writer-v2-shell-')),
+    };
+  });
+  expect(pwa.active).toBe(true);
+  expect(pwa.manifestStart).toBe('/v2');
+  expect(pwa.manifestDisplay).toBe('standalone');
+  expect(pwa.writerCaches).toHaveLength(0);
 });
