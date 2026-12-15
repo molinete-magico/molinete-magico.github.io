@@ -15,7 +15,7 @@ const { entries, showTags = false } = Astro.props;
 // Os banners vivem junto do index.md de cada post.
 // O glob transforma as imagens em URLs processadas pelo Vite/Astro.
 const bannerFiles = import.meta.glob(
-  '../../../../content/posts/**/banner.{webp,png,jpg,jpeg}',
+  '../../../../content/posts/**/banner*.{webp,png,jpg,jpeg,gif,avif}',
   {
     eager: true,
     import: 'default',
@@ -27,12 +27,23 @@ function getBanner(entry: PostEntry) {
   // Normalize separators because Vite can return glob keys with
   // either slash style depending on the build platform.
   const normalizedId = entry.id.replaceAll('\\', '/');
-  const suffix = `/content/posts/${normalizedId}/banner.`;
-  const match = Object.entries(bannerFiles).find(([file]) =>
-    file.replaceAll('\\', '/').includes(suffix),
-  );
+  const folderSuffix = `/content/posts/${normalizedId}/`;
+  const candidates = Object.entries(bannerFiles).filter(([file]) => {
+    const normalizedFile = file.replaceAll('\\', '/');
+    const folderIndex = normalizedFile.lastIndexOf(folderSuffix);
+    if (folderIndex < 0) return false;
+    const filename = normalizedFile.slice(folderIndex + folderSuffix.length);
+    return /^banner(?:-\\d+)?\\.(?:webp|png|jpe?g|gif|avif)$/i.test(filename);
+  });
+  candidates.sort(([left], [right]) => {
+    const timestamp = (file: string) => {
+      const match = /\\/banner-(\\d+)\\./i.exec(file.replaceAll('\\\\', '/'));
+      return match ? Number(match[1]) : 0;
+    };
+    return timestamp(right) - timestamp(left);
+  });
 
-  return match?.[1] ?? null;
+  return candidates[0]?.[1] ?? null;
 }
 ---
 
