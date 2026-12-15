@@ -162,6 +162,13 @@ test('cloud saves synchronize immediately and leave no queued operation', async 
     });
   });
 
+  await page.route('**/api/post/e2e-post', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const post = await response.json() as Record<string, unknown>;
+    post._sha = 'e2e-cloud-base-sha';
+    await route.fulfill({ response, json: post });
+  });
   await openTestPost(page);
   await placeCaretAtEnd(page);
   await page.keyboard.type(' salvo online');
@@ -203,6 +210,8 @@ test('cloud mode refuses offline saves without queueing new operations and prese
   await expect(page.locator('#status-line')).toContainText('online', { timeout: 10_000 });
   await expect(page.locator('.block-editor-canvas')).toContainText('edição que precisa de conexão');
 
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('writer-v2-recovery')))
+    .toContain('edição que precisa de conexão');
   const recovery = await page.evaluate(() => localStorage.getItem('writer-v2-recovery'));
   expect(recovery).toContain('edição que precisa de conexão');
   const operations = await page.evaluate(async () => {
