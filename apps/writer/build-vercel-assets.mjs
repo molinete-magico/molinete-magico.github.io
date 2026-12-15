@@ -14,6 +14,7 @@ await copyFile(path.join(clientRoot, 'main.js'), path.join(destination, 'client.
 await copyFile(path.join(clientRoot, 'main.css'), path.join(destination, 'client.css'));
 await copyFile(path.join(sourcePublic, 'writer.webmanifest'), path.join(publicRoot, 'writer.webmanifest'));
 await copyFile(path.join(sourcePublic, 'writer-icon.svg'), path.join(publicRoot, 'writer-icon.svg'));
+await copyFile(path.join(sourcePublic, 'favicon.svg'), path.join(publicRoot, 'favicon.svg'));
 await copyFile(path.join(sourcePublic, 'service-worker.js'), path.join(publicRoot, 'service-worker.js'));
 
 const shell = await readFile(path.join(sourcePublic, 'v2/index.source.html'), 'utf8');
