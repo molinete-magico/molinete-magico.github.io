@@ -367,7 +367,7 @@ function serialisePostMeta(file: Record<string, unknown>, existing: Record<strin
   };
 }
 
-function operationMarkdown(
+export function operationMarkdown(
   operation: Record<string, unknown>,
   existingText: string,
   routeValue: string,
