@@ -767,7 +767,7 @@ app.post('/api/git/check', async (c) => {
 
 type CloudOperationType = 'update' | 'create' | 'delete' | 'asset';
 
-function normalizeIncomingCloudOperation(operation: Record<string, unknown>): CloudOperationType | null {
+export function normalizeIncomingCloudOperation(operation: Record<string, unknown>): CloudOperationType | null {
   const rawType = String(operation.type ?? operation.action ?? operation.operation ?? '').trim().toLowerCase();
   const body = operation.body && typeof operation.body === 'object'
     ? operation.body as Record<string, unknown>
