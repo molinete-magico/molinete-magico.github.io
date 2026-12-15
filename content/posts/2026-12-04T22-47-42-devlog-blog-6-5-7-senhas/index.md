@@ -14,4 +14,4 @@ Fiz um sisteminha de colocar senha nas postagens pra quando eu postar algo que n
 
 O devlog literalmente é isso, por isso pensei antes de publicar, mas já faz uns 3/4 dias que fiz e n tinha comentado ainda, então achei melhor falar antes de esquecer
 
-flag que deu certo
+**Flag que deu ceerto 2\.0, o inimigo agora é outro**
