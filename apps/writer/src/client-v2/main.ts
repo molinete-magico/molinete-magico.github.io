@@ -2744,15 +2744,13 @@ async function requestOfflineStoragePersistence(): Promise<void> {
 function showPostMenu(id: string) {
   const actions: Array<{ label: string; danger?: boolean; run: () => void | Promise<void> }> = [
     { label: 'Abrir no editor', run: async () => { if (confirmLeave()) await openPost(id); } },
-    { label: 'Salvar texto offline', run: async () => { await savePostTextOffline(id); } },
-    { label: 'Remover texto offline', run: async () => { await removeOfflineLibrarySelection('post', id); } },
   ];
   if (backendMode === 'cloud') {
     actions.push({
       label: 'Mover para a lixeira',
       danger: true,
       run: async () => {
-        if (!window.confirm('Mover este post para a lixeira? A exclusão será enviada somente na próxima sincronização manual.')) return;
+        if (!window.confirm('Mover este post para a lixeira e sincronizar a exclusão com o GitHub?')) return;
         await queueCloudPostDelete(id);
         await loadCatalog();
         renderLibraryResults();
@@ -2770,8 +2768,6 @@ function showPostMenu(id: string) {
 function showProjectMenu(id: string) {
   const actions: Array<{ label: string; danger?: boolean; run: () => void | Promise<void> }> = [
     { label: 'Abrir projeto', run: async () => { if (confirmLeave()) await openProject(id); } },
-    { label: 'Salvar textos do projeto offline', run: async () => { await saveProjectTextsOffline(id); } },
-    { label: 'Remover textos offline', run: async () => { await removeOfflineLibrarySelection('project', id); } },
   ];
   if (backendMode === 'local') {
     actions.push(
@@ -2783,7 +2779,7 @@ function showProjectMenu(id: string) {
       label: 'Mover projeto para a lixeira',
       danger: true,
       run: async () => {
-        if (!window.confirm('Mover este projeto e seus documentos Markdown para a lixeira? Imagens e anexos serão mantidos no repositório nesta versão.')) return;
+        if (!window.confirm('Mover este projeto e seus documentos Markdown para a lixeira e sincronizar a exclusão com o GitHub? Imagens e anexos serão mantidos no repositório.')) return;
         await queueCloudProjectDelete(id);
         await loadCatalog();
         renderLibraryResults();
