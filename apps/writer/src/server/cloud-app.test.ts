@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeIncomingCloudOperation } from './cloud-app.ts';
+import { normalizeIncomingCloudOperation, operationMarkdown } from './cloud-app.ts';
 
 test('normalizes supported cloud operation types and legacy aliases', () => {
   assert.equal(normalizeIncomingCloudOperation({ type: 'create' }), 'create');
@@ -23,4 +23,32 @@ test('normalizes supported cloud operation types and legacy aliases', () => {
     body: { content: 'aGVsbG8=' },
   }), 'asset');
   assert.equal(normalizeIncomingCloudOperation({ type: 'unknown' }), null);
+});
+
+
+test('serializes all supported cloud save routes using the outer operation URL', () => {
+  const cases = [
+    {
+      route: '/api/post/save',
+      file: { title: 'Post de teste', tags: ['teste'], draft: false },
+    },
+    {
+      route: '/api/project/save',
+      file: { title: 'Projeto de teste', type: 'story', published: true },
+    },
+    {
+      route: '/api/project-document/save',
+      file: { title: 'Documento de teste', published: true },
+    },
+  ];
+
+  for (const item of cases) {
+    const markdown = operationMarkdown(
+      { body: 'Conteúdo de sincronização de teste', file: item.file },
+      '',
+      item.route,
+    );
+    assert.match(markdown, /Conteúdo de sincronização de teste/);
+    assert.match(markdown, /title:/);
+  }
 });
