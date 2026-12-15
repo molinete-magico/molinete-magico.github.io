@@ -37,7 +37,9 @@
     startWriter();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
+        navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload());
         navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
+          .then((registration) => registration.update())
           .catch((error) => console.warn('[Writer PWA] Service Worker:', error));
       });
     }
