@@ -1,4 +1,4 @@
-const CACHE_NAME = 'writer-v2-shell-v2';
+const CACHE_NAME = 'writer-v2-shell-v3';
 const SHELL_URLS = [
   '/v2',
   '/v2/',
@@ -180,14 +180,20 @@ self.addEventListener('fetch', (event) => {
   if (SHELL_URLS.includes(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(url.pathname);
-      if (cached) return cached;
+      // While online, prefer the deployed shell so installed PWAs do not keep
+      // running an older client bundle indefinitely. Keep the last good copy
+      // for offline use; never touch the IndexedDB queue or document stores.
       try {
-        const response = await fetch(request);
-        if (response.ok) await cache.put(url.pathname, response.clone());
-        return response;
+        const response = await fetch(request, { cache: 'no-store' });
+        if (response.ok) {
+          await cache.put(url.pathname, response.clone());
+          return response;
+        }
+        const cached = await cache.match(url.pathname);
+        return cached || response;
       } catch {
-        return new Response('Recurso do Writer indisponível offline.', { status: 503 });
+        const cached = await cache.match(url.pathname);
+        return cached || new Response('Recurso do Writer indisponível offline.', { status: 503 });
       }
     })());
   }
