@@ -2133,7 +2133,8 @@ async function saveCurrent(): Promise<boolean> {
 
   state.dirty = false;
   clearRecovery();
-  status(catalogWarning || (offlineSaveQueued ? 'Há operações antigas aguardando recuperação' : 'Salvo e sincronizado com o GitHub'), catalogWarning || offlineSaveQueued ? 'warn' : 'ok');
+  const savedMessage = backendMode === 'cloud' ? 'Salvo e sincronizado com o GitHub' : 'Salvo com sucesso';
+  status(catalogWarning || (offlineSaveQueued ? 'Há operações antigas aguardando recuperação' : savedMessage), catalogWarning || offlineSaveQueued ? 'warn' : 'ok');
   return true;
 }
 async function publishCurrent() {
