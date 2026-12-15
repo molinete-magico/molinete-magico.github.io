@@ -29,7 +29,8 @@
           return;
         }
       } catch {
-        // An offline launch may use the shell and last local library already stored on this device.
+        document.querySelector('#app').innerHTML = '<main class="auth-gate"><section><h1>Writer indisponível</h1><p>O Writer agora funciona conectado à internet. Verifique sua conexão e tente novamente.</p></section></main>';
+        return;
       }
       await import('./client.js');
     }
