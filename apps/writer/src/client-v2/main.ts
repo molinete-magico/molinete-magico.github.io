@@ -206,7 +206,6 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
   );
   offlineSaveQueued = true;
   await synchronizeCloudQueueNow([operation.id]);
-  offlineSaveQueued = false;
   status('Salvo e sincronizado com o GitHub.', 'ok');
   return next;
 }
@@ -245,7 +244,6 @@ async function queueOfflineCreate<T extends { id: string }>(
   );
   offlineSaveQueued = true;
   await synchronizeCloudQueueNow([operation.id]);
-  offlineSaveQueued = false;
   status('Conteúdo criado e sincronizado com o GitHub.', 'ok');
   return value;
 }
@@ -364,7 +362,6 @@ async function queueCloudTrash(
   await writeOfflineTrashMutation(deleteOperations, item, documents, [...new Set(removeOperationIds)]);
   offlineSaveQueued = hasRemoteDeletes || offlineSaveQueued;
   if (deleteOperations.length) await synchronizeCloudQueueNow(deleteOperations.map((operation) => operation.id));
-  offlineSaveQueued = false;
   status('Conteúdo movido para a lixeira e sincronizado com o GitHub.', 'ok');
 }
 
@@ -879,7 +876,9 @@ async function synchronizeCloudQueueNow(operationIds: string[]): Promise<void> {
     .filter((operation) => operationIds.includes(operation.id));
   if (!selected.length) return;
   await synchronizeCloudOperations(selected, (message, mode = 'ok') => status(message, mode));
-  const remaining = (await listRecords<OfflineSaveOperation>('operations'))
+  const allRemaining = await listRecords<OfflineSaveOperation>('operations');
+  offlineSaveQueued = allRemaining.some((operation) => operation.state !== 'applied');
+  const remaining = allRemaining
     .filter((operation) => operationIds.includes(operation.id) && operation.state !== 'applied');
   if (remaining.length) {
     const detail = remaining.map((operation) => operation.error).filter(Boolean).join(' ');
@@ -2281,6 +2280,7 @@ async function queueCloudAsset(path: string, file: File): Promise<void> {
     base: {}, state: 'pending', createdAt: Date.now(), updatedAt: Date.now(),
   };
   await writeRecord('operations', operation);
+  offlineSaveQueued = true;
   pendingAssetUrls.set(path, URL.createObjectURL(file));
   await synchronizeCloudQueueNow([operation.id]);
   status('Arquivo enviado e sincronizado com o GitHub.', 'ok');
