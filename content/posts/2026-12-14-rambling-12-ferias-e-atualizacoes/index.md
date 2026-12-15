@@ -2,6 +2,8 @@
 title: 'Rambling #12 - Férias e atualizações'
 description: ''
 pubDate: '2026-12-14'
+tags:
+  - rambling
 draft: false
 updatedDate: '2026-12-15'
 bannerPosition: 74%
