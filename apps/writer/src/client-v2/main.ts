@@ -156,6 +156,7 @@ function offlineSaveTarget(url: string, payload: Record<string, unknown>): strin
 }
 
 async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown | null> {
+  if (backendMode === 'cloud' && !navigator.onLine) throw new Error('O Writer precisa estar online para salvar no GitHub. Suas edições não foram enviadas; reconecte-se e tente novamente.');
   if (!rawBody || typeof rawBody !== 'object' || rawBody instanceof FormData) return null;
   const body = rawBody as Record<string, unknown>;
   const targetUrl = offlineSaveTarget(url, body);
@@ -204,7 +205,9 @@ async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown 
     { key: 'api:' + targetUrl, value: next, cachedAt: Date.now(), pending: true },
   );
   offlineSaveQueued = true;
-  status('Alterações guardadas neste dispositivo · pendentes de sincronização', 'warn');
+  await synchronizeCloudQueueNow([operation.id]);
+  offlineSaveQueued = false;
+  status('Salvo e sincronizado com o GitHub.', 'ok');
   return next;
 }
 
@@ -215,6 +218,7 @@ async function queueOfflineCreate<T extends { id: string }>(
   body: Record<string, unknown>,
   value: T,
 ): Promise<T> {
+  if (backendMode === 'cloud' && !navigator.onLine) throw new Error('Conecte-se à internet para criar conteúdo no GitHub.');
   const operations = await listRecords<OfflineSaveOperation>('operations');
   if (operations.some((operation) => operation.targetUrl === targetUrl && operation.type === 'create' && operation.state !== 'applied')) {
     throw new Error('Este conteúdo já possui uma criação pendente neste dispositivo.');
@@ -240,7 +244,9 @@ async function queueOfflineCreate<T extends { id: string }>(
     { key: 'api:' + targetUrl, value, cachedAt: now, pending: true },
   );
   offlineSaveQueued = true;
-  status('Novo conteúdo guardado neste dispositivo · pendente de sincronização', 'warn');
+  await synchronizeCloudQueueNow([operation.id]);
+  offlineSaveQueued = false;
+  status('Conteúdo criado e sincronizado com o GitHub.', 'ok');
   return value;
 }
 
@@ -264,6 +270,7 @@ async function queueCloudTrash(
   }>,
 ): Promise<void> {
   if (backendMode !== 'cloud') throw new Error('A lixeira sincronizada está disponível no modo cloud.');
+  if (!navigator.onLine) throw new Error('Conecte-se à internet para mover conteúdo para a lixeira.');
   if (!resources.length) throw new Error('Nenhum documento Markdown foi encontrado para excluir.');
   const existingTrash = await listRecords<OfflineTrashItem>('trash');
   if (existingTrash.some((item) => item.resourceKey === resourceKey)) {
@@ -356,12 +363,9 @@ async function queueCloudTrash(
 
   await writeOfflineTrashMutation(deleteOperations, item, documents, [...new Set(removeOperationIds)]);
   offlineSaveQueued = hasRemoteDeletes || offlineSaveQueued;
-  status(
-    hasRemoteDeletes
-      ? 'Conteúdo movido para a lixeira · exclusão aguardando sincronização manual'
-      : 'Conteúdo movido para a lixeira neste dispositivo',
-    'warn',
-  );
+  if (deleteOperations.length) await synchronizeCloudQueueNow(deleteOperations.map((operation) => operation.id));
+  offlineSaveQueued = false;
+  status('Conteúdo movido para a lixeira e sincronizado com o GitHub.', 'ok');
 }
 
 async function queueCloudPostDelete(id: string): Promise<void> {
@@ -867,6 +871,22 @@ async function synchronizeCloudOperations(
   );
 }
 
+async function synchronizeCloudQueueNow(operationIds: string[]): Promise<void> {
+  if (!navigator.onLine) throw new Error('Sem conexão. O Writer só salva alterações quando está online.');
+  await loadBackendMode();
+  if (backendMode !== 'cloud') throw new Error('A sincronização imediata exige o modo cloud.');
+  const selected = (await listRecords<OfflineSaveOperation>('operations'))
+    .filter((operation) => operationIds.includes(operation.id));
+  if (!selected.length) return;
+  await synchronizeCloudOperations(selected, (message, mode = 'ok') => status(message, mode));
+  const remaining = (await listRecords<OfflineSaveOperation>('operations'))
+    .filter((operation) => operationIds.includes(operation.id) && operation.state !== 'applied');
+  if (remaining.length) {
+    const detail = remaining.map((operation) => operation.error).filter(Boolean).join(' ');
+    throw new Error(detail || 'O GitHub não confirmou a operação. O conteúdo foi preservado localmente para recuperação.');
+  }
+}
+
 async function synchronizeOfflineChanges(): Promise<void> {
   const settingsStatus = $('#settings-status');
   const report = (message: string, mode: 'ok' | 'warn' | 'error' = 'ok') => {
@@ -989,6 +1009,7 @@ async function synchronizeOfflineChanges(): Promise<void> {
   await renderOfflineConflicts();
 }
 async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
+  if (backendMode === 'cloud' && !navigator.onLine) throw new Error('O Writer está no modo online. Conecte-se à internet para acessar ou alterar a biblioteca.');
   if (backendMode === 'cloud' && method === 'GET') {
     const pending = await readPendingLocalResponse<T>(url);
     if (pending !== null) return pending;
@@ -1007,7 +1028,7 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   try {
     response = await fetch(url, { method, headers, body: payload });
   } catch (error) {
-    if (method === 'GET') {
+    if (method === 'GET' && backendMode !== 'cloud') {
       try {
         const cached = await readCachedApiResponse<T>(url);
         if (cached !== null) {
@@ -1018,7 +1039,7 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
         // Report the original network error if IndexedDB is also unavailable.
       }
     }
-    if (method === 'POST') {
+    if (method === 'POST' && backendMode !== 'cloud') {
       try {
         const queued = await queueOfflineSave(url, body);
         if (queued !== null) return queued as T;
@@ -2113,7 +2134,7 @@ async function saveCurrent(): Promise<boolean> {
 
   state.dirty = false;
   clearRecovery();
-  status(catalogWarning || (offlineSaveQueued ? 'Salvo neste dispositivo · pendente de sincronização' : 'Salvo com sucesso'), catalogWarning || offlineSaveQueued ? 'warn' : 'ok');
+  status(catalogWarning || (offlineSaveQueued ? 'Há operações antigas aguardando recuperação' : 'Salvo e sincronizado com o GitHub'), catalogWarning || offlineSaveQueued ? 'warn' : 'ok');
   return true;
 }
 async function publishCurrent() {
@@ -2127,7 +2148,7 @@ async function publishCurrent() {
       }
     }
     if (!(await saveCurrent())) return;
-    await synchronizeOfflineChanges();
+    status('Publicação salva e sincronizada com o GitHub.', 'ok');
     return;
   }
 
@@ -2249,6 +2270,7 @@ async function fileBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 async function queueCloudAsset(path: string, file: File): Promise<void> {
+  if (!navigator.onLine) throw new Error('Conecte-se à internet para enviar arquivos ao GitHub.');
   if (!file.size || file.size > 2 * 1024 * 1024) throw new Error('No modo cloud, cada arquivo pode ter até 2 MB.');
   const operations = await listRecords<OfflineSaveOperation>('operations');
   if (operations.some((item) => item.path === path && item.state !== 'applied')) throw new Error('Este arquivo já está na fila. Escolha outro nome.');
@@ -2260,7 +2282,8 @@ async function queueCloudAsset(path: string, file: File): Promise<void> {
   };
   await writeRecord('operations', operation);
   pendingAssetUrls.set(path, URL.createObjectURL(file));
-  status('Arquivo guardado neste dispositivo · aguardando sincronização manual', 'warn');
+  await synchronizeCloudQueueNow([operation.id]);
+  status('Arquivo enviado e sincronizado com o GitHub.', 'ok');
 }
 function cloudAssetPath(file: File): string {
   const name = safeUploadName(file.name);
@@ -2408,7 +2431,7 @@ async function uploadBanner(event: Event) {
     const preview = $('#post-banner-preview') as HTMLImageElement;
     preview.src = backendMode === 'cloud' ? URL.createObjectURL(prepared) : '/api/post-banner?post=' + encodeURIComponent(state.currentPost.id) + '&v=' + Date.now();
     preview.hidden = false; const removeButton = $('#remove-post-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false;
-    markDirty(); status(backendMode === 'cloud' ? 'Banner guardado localmente; sincronize para publicá-lo.' : 'Banner enviado; salve para registrar o enquadramento');
+    markDirty(); status(backendMode === 'cloud' ? 'Banner enviado ao GitHub; salve para registrar o enquadramento.' : 'Banner enviado; salve para registrar o enquadramento');
   }
   catch (err) { status(formatError(err), 'error'); }
   finally { input.value = ''; }
@@ -2436,7 +2459,7 @@ async function uploadProjectCover(event: Event) {
     ($('#project-cover') as HTMLInputElement).value = cover;
     const preview = $('#project-banner-preview') as HTMLImageElement;
     preview.hidden = false; const removeButton = $('#remove-project-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false; state.currentProject.file.bannerPosition = String(($('#project-banner-position') as HTMLInputElement).value) + '%';
-    markDirty(); status(backendMode === 'cloud' ? 'Banner guardado localmente; sincronize para publicá-lo.' : 'Banner do projeto enviado');
+    markDirty(); status(backendMode === 'cloud' ? 'Banner enviado ao GitHub; salve para registrar o enquadramento.' : 'Banner do projeto enviado');
   } catch (err) { status(formatError(err), 'error'); }
   finally { input.value = ''; }
 }
