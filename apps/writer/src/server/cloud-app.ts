@@ -370,13 +370,16 @@ function serialisePostMeta(file: Record<string, unknown>, existing: Record<strin
 function operationMarkdown(
   operation: Record<string, unknown>,
   existingText: string,
+  routeValue: string,
 ): string {
   const parsed = parseMarkdown(existingText);
   const body = typeof operation.body === 'string' ? operation.body : '';
   const file = operation.file && typeof operation.file === 'object'
     ? operation.file as Record<string, unknown>
     : {};
-  const route = String(operation.url ?? '');
+  // The queued operation body contains only the save payload; its API route
+  // lives on the outer queue record and must be passed separately.
+  const route = routeValue;
 
   if (route === '/api/post/save') {
     return renderMarkdown(
@@ -918,7 +921,7 @@ app.post('/api/sync', async (c) => {
         if (!existing || !baseSha) return c.json({ error: 'O documento base não foi encontrado no repositório remoto.' }, 409);
         if (existing.sha !== baseSha) return c.json({ error: 'O documento mudou remotamente. Atualize e resolva o conflito antes de sincronizar.' }, 409);
       }
-      const content = operationMarkdown(body, existing?.text ?? '');
+      const content = operationMarkdown(body, existing?.text ?? '', String(operation.url ?? ''));
       totalBytes += Buffer.byteLength(content, 'utf8');
       if (totalBytes > 3 * 1024 * 1024) return c.json({ error: 'O lote excede 3 MB. Divida a sincronização em lotes menores.' }, 413);
       writes.push({
