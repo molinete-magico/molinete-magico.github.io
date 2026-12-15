@@ -1,6 +1,6 @@
 ---
 title: 'Rambling #12 - Férias e atualizações'
-description: ''
+description: E tome mais trabalhos e compromissos
 pubDate: '2026-12-14'
 tags:
   - rambling
