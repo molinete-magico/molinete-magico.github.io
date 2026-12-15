@@ -377,7 +377,7 @@ test('cloud mode stages edits locally and sends them in one explicit GitHub sync
   await openTestPost(page);
   await placeCaretAtEnd(page);
   await page.keyboard.type(' alterado no modo cloud');
-  await expect(page.locator('#publish-document')).toHaveText('Preparar sincronização');
+  await expect(page.locator('#publish-document')).toHaveText('Publicar e sincronizar');
   await page.locator('#publish-document').click();
   await expect(page.locator('#status-line')).toContainText('pendentes de sincronização');
 
