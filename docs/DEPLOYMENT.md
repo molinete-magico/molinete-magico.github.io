@@ -71,47 +71,79 @@ GitHub Actions
 - O Digital Garden não é migrado para a Vercel
 - O deploy do blog não depende do Writer
 
-## Writer V2 PWA — preparação de deploy na Vercel
+## Writer V2 PWA — deploy na Vercel
 
-O Writer agora possui uma implementação cloud separada do servidor local.
-A intenção é hospedar somente o Writer/API na Vercel; o Digital Garden
-continua no GitHub Pages, com Markdown como fonte oficial.
+O Writer V2 é hospedado separadamente do Digital Garden. O blog continua no
+GitHub Pages, com Markdown como fonte oficial; a Vercel hospeda somente o
+Writer/API cloud.
 
-### Estrutura de deploy
+### Projeto e build
 
-- O projeto Vercel deve usar a raiz deste repositório como **Root Directory**.
-- O `index.ts` da raiz exporta o Hono cloud app.
-- O `vercel.json` define `npm ci` e `npm run build:writer:vercel`.
-- O build gera os arquivos estáticos do PWA em `public/` (diretório ignorado pelo Git).
-- A versão do Node.js do projeto Vercel deve ser 22, alinhada ao CI.
-- O shell abre em `/v2/`; o manifest e o Service Worker ficam na raiz para controlar o escopo PWA.
+- Projeto: `writer-molinas`, conectado ao repositório
+  `molinete-magico/molinete-magico.github.io`.
+- Root Directory: raiz do repositório.
+- Runtime: Node.js 22.
+- Framework/runtime: Hono.
+- Instalação: `npm ci`.
+- Build: `npm run build:writer:vercel`, definido em `vercel.json`.
+- O shell V2 abre em `/v2/`; manifest e Service Worker ficam na raiz para
+  controlar o escopo do PWA.
+- A branch de produção do Writer é `main`. O Digital Garden continua sendo
+  publicado separadamente pelo GitHub Pages.
 
-### Configuração externa obrigatória
+### Ambientes e branches
 
-1. Criar uma GitHub App para o Writer e habilitar o fluxo de autorização do usuário.
-2. Definir a callback URL como `https://SEU-DOMINIO/api/auth/github/callback`.
-3. Conceder à App somente as permissões de repositório **Contents: Read and write** e **Metadata: Read**.
-4. Instalar a App somente em `molinete-magico/molinete-magico.github.io`.
-5. Criar um projeto Vercel na raiz do repositório e adicionar as variáveis descritas em `.env.example`.
-6. Configurar `WRITER_APP_ORIGIN` com a origem HTTPS exata, sem caminho.
-7. Usar uma chave forte para `WRITER_SESSION_SECRET` (por exemplo, gerar com `openssl rand -base64 48`).
+**Production**
+- `GITHUB_REPO_OWNER=molinete-magico`
+- `GITHUB_REPO_NAME=molinete-magico.github.io`
+- `GITHUB_BRANCH=main`
+- `WRITER_ALLOWED_GITHUB_USER=molinete-magico`
+- `WRITER_APP_ORIGIN=https://writer-molinas.vercel.app`
+- `GITHUB_OAUTH_CALLBACK_URL=https://writer-molinas.vercel.app/api/auth/github/callback`
+- `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_INSTALLATION_ID` e
+  `WRITER_SESSION_SECRET` cadastradas como variáveis de produção.
 
-As variáveis contêm credenciais privadas da GitHub App. Devem ser cadastradas
-somente no painel de Environment Variables da Vercel; nunca em arquivos
-versionados, no bundle do cliente ou no IndexedDB.
+**Preview**
+- As credenciais de preview permanecem limitadas à branch
+  `feat/writer-pwa-offline`.
+- `GITHUB_BRANCH=writer-pwa-preview-test` mantém a sincronização de testes
+  isolada de `main`.
+- Não altere a branch de conteúdo do preview para `main`.
 
-### Limitações desta preparação
+O projeto ignora builds da branch `writer-pwa-preview-test`, que contém apenas
+dados de teste e não a aplicação Writer V2. Isso evita deploys quebrados dessa
+branch no projeto que hospeda o Writer.
 
-O código e o build estão preparados, mas ainda não há projeto Vercel criado,
-domínio configurado, GitHub App instalada ou variáveis de ambiente fornecidas.
-Portanto, **não existe deploy cloud confirmado**. A branch de implementação
-permanece em Draft até terminar a validação, configurar as credenciais e
-concluir o fluxo de criação/remoção/upload que ainda não está suportado no
-modo cloud.
+### GitHub App e credenciais ainda necessárias para produção
 
-O modo cloud sincroniza atualizações de documentos existentes já baixados.
-Criação de posts/projetos/capítulos, lixeira, renomeação/movimentação e
-uploads binários ainda não estão implementados nesse provider.
+A GitHub App já está instalada no repositório e a autenticação/sincronização
+foram validadas no ambiente Preview. Para habilitar login em Production,
+conclua estes dois passos:
+
+1. Na configuração da GitHub App, adicione a callback URL
+   `https://writer-molinas.vercel.app/api/auth/github/callback` à lista de
+   callbacks. A callback de Preview deve permanecer cadastrada. O fluxo do
+   Writer envia `redirect_uri`, então as duas URLs podem coexistir.
+2. No projeto Vercel, crie as variáveis sensíveis de Production
+   `GITHUB_APP_PRIVATE_KEY` e `GITHUB_APP_CLIENT_SECRET`, usando os valores
+   da mesma GitHub App. Não cole esses valores em chats nem em arquivos do Git.
+
+As demais variáveis de Production já foram configuradas. O segredo de sessão
+de Production é próprio desse ambiente e não reutiliza o segredo de Preview.
+
+As credenciais privadas nunca devem entrar em arquivos versionados, no bundle
+do cliente ou no IndexedDB.
+
+### Validação
+
+- CI do commit final de preparação: tipagem, testes de segurança, browser/E2E,
+  recuperação de salvamento, auditoria de dependências e builds do Writer,
+  shell Vercel e blog aprovados.
+- A sincronização autenticada real foi confirmada por commits assinados do
+  Writer Bot na branch isolada `writer-pwa-preview-test`.
+- Antes de considerar o login de Production concluído, validar o OAuth e uma
+  sincronização real em `main` depois de cadastrar as duas credenciais e a
+  callback acima.
 
 ## Build Local
 
