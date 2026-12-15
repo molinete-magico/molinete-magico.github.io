@@ -6,7 +6,7 @@ tags:
   - rambling
 draft: false
 updatedDate: '2026-12-15'
-bannerPosition: 74%
+bannerPosition: 71%
 ---
 
 Opa, finalmente arranjei tempo pra postar por aqui ALKDKALSJD\.
