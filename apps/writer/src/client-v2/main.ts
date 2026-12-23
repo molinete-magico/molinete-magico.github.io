@@ -786,7 +786,7 @@ function renderDocumentTree() {
     state.currentProject.documents.map((d) => '<button class="tree-item ' + (state.currentDoc?.id === d.id && state.currentDoc?.kind === d.kind ? 'selected' : '') + '" data-doc-kind="' + d.kind + '" data-doc-id="' + esc(d.id) + '"><span>' + (d.kind === 'chapter' ? '§' : d.kind === 'supplement' ? '＋' : '≡') + '</span><span>' + esc(d.title) + '</span></button>').join('');
   actions.innerHTML = '<button class="text-button" data-create-doc="chapter">+ Novo capítulo</button><button class="text-button" data-create-doc="supplement">+ Novo suplemento</button>' +
     (backendMode === 'cloud' && state.currentDoc
-      ? '<button class="text-button danger-text" data-delete-document="true">Mover documento para a lixeira</button>'
+      ? '<button class="text-button danger-text" data-delete-document="true">Excluir documento</button>'
       : '');
 }
 function renderHeadingOutline() {
@@ -1117,7 +1117,7 @@ async function publishCurrent() {
     await loadCatalog(); await loadGitStatus(); status('Publicação concluída');
   } catch (err) {
     const message = formatError(err);
-    status(state.kind ? 'Salvo localmente, mas a publicação falhou: ' + message : message, 'error');
+    status(state.kind ? 'A publicação falhou: ' + message : message, 'error');
   }
 }
 function writerDateStamp(): string {
