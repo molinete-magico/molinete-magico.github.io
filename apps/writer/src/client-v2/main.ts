@@ -1900,12 +1900,6 @@ async function handleDocumentAction(event: Event) {
     if (backendMode === 'cloud') {
       const projectId = state.currentProject.id;
       const projectTarget = '/api/project/' + encodeURIComponent(projectId);
-      const operations = await listRecords<OfflineSaveOperation>('operations');
-      const pendingParentCreate = operations.some((operation) => operation.targetUrl === projectTarget && operation.type === 'create' && operation.state !== 'applied');
-      const selection = await readRecord<OfflineLibrarySelection>('catalog', 'selection:project:' + projectId);
-      if (!selection && !pendingParentCreate) {
-        throw new Error('Para criar capítulos ou suplementos offline, baixe primeiro o projeto para a biblioteca offline.');
-      }
       const siblingIds = state.currentProject.documents.filter((doc) => doc.kind === kind).map((doc) => doc.id);
       const id = writerUniqueId(writerSlug(title), siblingIds);
       const path = 'content/projects/' + projectId + '/' + (kind === 'chapter' ? 'chapters' : 'supplements') + '/' + id + '.md';
@@ -2782,12 +2776,11 @@ function showProjectMenu(id: string) {
   const actions: Array<{ label: string; danger?: boolean; run: () => void | Promise<void> }> = [
     { label: 'Abrir projeto', run: async () => { if (confirmLeave()) await openProject(id); } },
   ];
-  if (backendMode === 'local') {
-    actions.push(
-      { label: 'Criar capítulo', run: async () => { if (!confirmLeave()) return; const title = await askText('Novo capítulo', 'Título do capítulo'); if (!title) return; const doc = await api<ProjectDocument>('POST', '/api/project-document', { projectId: id, kind: 'chapter', title }); await loadCatalog(); await openProjectDocument(id, doc.kind, doc.id); } },
-      { label: 'Criar suplemento', run: async () => { if (!confirmLeave()) return; const title = await askText('Novo suplemento', 'Título do suplemento'); if (!title) return; const doc = await api<ProjectDocument>('POST', '/api/project-document', { projectId: id, kind: 'supplement', title }); await loadCatalog(); await openProjectDocument(id, doc.kind, doc.id); } },
-    );
-  } else {
+  actions.push(
+    { label: 'Criar capítulo', run: async () => { if (!confirmLeave()) return; await openProject(id); const button = $('#document-actions [data-create-doc="chapter"]') as HTMLButtonElement | null; if (button) button.click(); } },
+    { label: 'Criar suplemento', run: async () => { if (!confirmLeave()) return; await openProject(id); const button = $('#document-actions [data-create-doc="supplement"]') as HTMLButtonElement | null; if (button) button.click(); } },
+  );
+  if (backendMode === 'cloud') {
     actions.push({
       label: 'Mover projeto para a lixeira',
       danger: true,
