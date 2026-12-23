@@ -4,7 +4,6 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Post, PostListItem, PostMeta, Project, ProjectListItem, ProjectDocument, ProjectDocumentKind, ProjectMeta, ProjectDocumentMeta, GitStatus } from '../shared/types';
 import { createDocumentEncryption, decryptDocumentBody, encryptDocumentBody, unlockDocument } from './document-crypto';
-import { clearRecoveryRecord, getStorageEstimate, listRecords, readRecovery, readRecord, removeRecord, requestPersistentStorage, restoreOfflineTrashMutation, writeOfflineMutationAndDocument, writeOfflineTrashMutation, writeRecord, writeRecovery } from './offline-store';
 
 type OpenItem = 'post' | 'project' | ProjectDocumentKind;
 type Palette = 'site' | 'paper' | 'mono' | 'graphite';
@@ -17,10 +16,9 @@ function storageSet(key: string, value: string): void {
 }
 function storageRemove(key: string): void {
   try { localStorage.removeItem(key); } catch { /* persistent storage can be unavailable */ }
-  if (key === 'writer-v2-recovery') void clearRecoveryRecord().catch(() => { /* localStorage remains the fallback */ });
 }
 const app = $('#app')!;
-const pendingAssetUrls = new Map<string, string>();
+
 let backendMode: 'local' | 'cloud' = storageGet('writer-v2-backend-mode') === 'cloud' ? 'cloud' : 'local';
 const state: {
   posts: PostListItem[]; projects: ProjectListItem[]; currentPost: Post | null;
@@ -66,971 +64,56 @@ function formatError(error: unknown): string {
   }
   return message || 'Ocorreu um erro inesperado. Tente novamente.';
 }
-function apiCacheStore(url: string): 'catalog' | 'documents' | null {
-  if (/^\/api\/(?:posts|projects)(?:\?|$)/.test(url)) return 'catalog';
-  if (/^\/api\/(?:post\/[^/?]+|project\/[^/?]+|project-document)(?:[/?]|$)/.test(url)) return 'documents';
-  return null;
+type OnlineWrite = { type: 'create' | 'update' | 'delete' | 'asset'; path: string; baseSha: string | null; url: string; body: Record<string, unknown> };
+async function writeOnline(operations: OnlineWrite[]): Promise<void> {
+  await api('POST', '/api/write', { operations, message: 'Writer: salvar alterações' });
 }
-async function readCachedApiResponse<T>(url: string): Promise<T | null> {
-  const store = apiCacheStore(url);
-  if (!store) return null;
-  const record = await readRecord<{ key: string; value: T }>(store, 'api:' + url);
-  return record?.value ?? null;
+async function createOnline<T>(url: string, targetUrl: string, path: string, body: Record<string, unknown>): Promise<T> {
+  await writeOnline([{ type: 'create', url, path, baseSha: null, body }]);
+  return api<T>('GET', targetUrl);
 }
-async function cacheApiResponse(url: string, value: unknown): Promise<void> {
-  const store = apiCacheStore(url);
-  if (!store) return;
-  await writeRecord(store, { key: 'api:' + url, value, cachedAt: Date.now() });
+async function deleteProjectDocument(projectId: string, kind: ProjectDocumentKind, id: string) {
+  const target = '/api/project-document?' + new URLSearchParams({ project: projectId, kind, id }).toString();
+  const doc = await api<ProjectDocument & { _sha?: string }>('GET', target);
+  if (!doc._sha) throw new Error('Versão remota indisponível.');
+  await writeOnline([{ type: 'delete', url: target, path: doc.path, baseSha: doc._sha, body: { projectId, kind, id } }]);
 }
-async function readPendingLocalResponse<T>(url: string): Promise<T | null> {
-  const operations = await listRecords<OfflineSaveOperation>('operations').catch(() => []);
-  if (!operations.some((operation) => operation.targetUrl === url && operation.state !== 'applied')) return null;
-  return readCachedApiResponse<T>(url);
+async function deletePostOnline(id: string) {
+  const target = '/api/post/' + encodeURIComponent(id);
+  const post = await api<Post & { _sha?: string }>('GET', target);
+  if (!post._sha) throw new Error('Versão remota indisponível.');
+  await writeOnline([{ type: 'delete', url: target, path: post.path, baseSha: post._sha, body: { id } }]);
 }
-let offlineSaveQueued = false;
-
-interface OfflineSaveOperation {
-  [key: string]: unknown;
-  id: string;
-  type: 'create' | 'update' | 'delete' | 'asset';
-  url: string;
-  targetUrl: string;
-  path: string;
-  baseSha: string | null;
-  body: Record<string, unknown>;
-  base: Record<string, unknown>;
-  state: 'pending' | 'applied' | 'conflict' | 'failed';
-  createdAt: number;
-  updatedAt: number;
-  error?: string;
-  remoteSnapshot?: Record<string, unknown>;
-  trashId?: string;
-}
-
-interface OfflineTrashFile {
-  targetUrl: string;
-  restoreUrl: string;
-  path: string;
-  restoreBody: Record<string, unknown>;
-  snapshot: Record<string, unknown>;
-  base: Record<string, unknown>;
-  baseSha: string | null;
-  priorOperation: OfflineSaveOperation | null;
-}
-
-interface OfflineTrashItem {
-  [key: string]: unknown;
-  id: string;
-  kind: 'post' | 'project' | 'document';
-  resourceKey: string;
-  title: string;
-  deletedAt: number;
-  state: 'pending' | 'synced';
-  operationIds: string[];
-  files: OfflineTrashFile[];
-  syncedAt?: number;
-  expiresAt?: number;
-}
-
-function offlineSaveTarget(url: string, payload: Record<string, unknown>): string | null {
-  if (url === '/api/post/save' && typeof payload.id === 'string') {
-    return '/api/post/' + encodeURIComponent(payload.id);
+async function deleteProjectOnline(id: string) {
+  const target = '/api/project/' + encodeURIComponent(id);
+  const project = await api<Project & { _sha?: string }>('GET', target);
+  const operations: OnlineWrite[] = [];
+  for (const item of project.documents) {
+    const url = '/api/project-document?' + new URLSearchParams({ project: id, kind: item.kind, id: item.id }).toString();
+    const doc = await api<ProjectDocument & { _sha?: string }>('GET', url);
+    if (!doc._sha) throw new Error('Versão remota indisponível.');
+    operations.push({ type: 'delete', url, path: doc.path, baseSha: doc._sha, body: { projectId: id, kind: item.kind, id: item.id } });
   }
-  if (url === '/api/project/save' && typeof payload.id === 'string') {
-    return '/api/project/' + encodeURIComponent(payload.id);
-  }
-  if (
-    url === '/api/project-document/save' &&
-    typeof payload.projectId === 'string' &&
-    typeof payload.kind === 'string' &&
-    typeof payload.id === 'string'
-  ) {
-    const query = new URLSearchParams({
-      project: payload.projectId,
-      kind: payload.kind,
-      id: payload.id,
-    });
-    return '/api/project-document?' + query.toString();
-  }
-  return null;
-}
-
-async function queueOfflineSave(url: string, rawBody: unknown): Promise<unknown | null> {
-  if (backendMode === 'cloud' && !navigator.onLine) throw new Error('O Writer precisa estar online para salvar no GitHub. Suas edições não foram enviadas; reconecte-se e tente novamente.');
-  if (!rawBody || typeof rawBody !== 'object' || rawBody instanceof FormData) return null;
-  const body = rawBody as Record<string, unknown>;
-  const targetUrl = offlineSaveTarget(url, body);
-  if (!targetUrl || !body.file || typeof body.body !== 'string') return null;
-
-  const cached = await readRecord<{ key: string; value: Record<string, unknown> }>(
-    'documents',
-    'api:' + targetUrl,
-  );
-  if (!cached?.value) return null;
-
-  const operations = await listRecords<OfflineSaveOperation>('operations');
-  const existing = operations.find((operation) =>
-    operation.targetUrl === targetUrl &&
-    ['pending', 'failed', 'conflict'].includes(operation.state),
-  );
-  if (existing?.type === 'delete') {
-    throw new Error('Este documento está na lixeira. Restaure-o antes de editar novamente.');
-  }
-  const base = existing?.base ?? cached.value;
-  const next = {
-    ...cached.value,
-    file: body.file,
-    body: body.body,
-  };
-  const operation: OfflineSaveOperation = {
-    id: existing?.id ?? (typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : 'offline-' + Date.now() + '-' + Math.random().toString(36).slice(2)),
-    type: existing?.type === 'create' ? 'create' : 'update',
-    url,
-    targetUrl,
-    path: existing?.path || String(base.path ?? ''),
-    baseSha: existing ? existing.baseSha : (typeof base._sha === 'string' ? base._sha : null),
-    body,
-    base,
-    state: existing?.state === 'conflict' ? 'conflict' : 'pending',
-    createdAt: existing?.createdAt ?? Date.now(),
-    updatedAt: Date.now(),
-    ...(existing?.remoteSnapshot ? { remoteSnapshot: existing.remoteSnapshot } : {}),
-    ...(existing?.error ? { error: existing.error } : {}),
-  };
-
-  await writeOfflineMutationAndDocument(
-    operation,
-    { key: 'api:' + targetUrl, value: next, cachedAt: Date.now(), pending: true },
-  );
-  offlineSaveQueued = true;
-  await synchronizeCloudQueueNow([operation.id]);
-  status('Salvo e sincronizado com o GitHub.', 'ok');
-  return next;
-}
-
-async function queueOfflineCreate<T extends { id: string }>(
-  url: string,
-  targetUrl: string,
-  path: string,
-  body: Record<string, unknown>,
-  value: T,
-): Promise<T> {
-  if (backendMode === 'cloud' && !navigator.onLine) throw new Error('Conecte-se à internet para criar conteúdo no GitHub.');
-  const operations = await listRecords<OfflineSaveOperation>('operations');
-  if (operations.some((operation) => operation.targetUrl === targetUrl && operation.type === 'create' && operation.state !== 'applied')) {
-    throw new Error('Este conteúdo já possui uma criação pendente neste dispositivo.');
-  }
-  const now = Date.now();
-  const operation: OfflineSaveOperation = {
-    id: typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : 'offline-create-' + now + '-' + Math.random().toString(36).slice(2),
-    type: 'create',
-    url,
-    targetUrl,
-    path,
-    baseSha: null,
-    body,
-    base: { body: '', file: {} },
-    state: 'pending',
-    createdAt: now,
-    updatedAt: now,
-  };
-  await writeOfflineMutationAndDocument(
-    operation,
-    { key: 'api:' + targetUrl, value, cachedAt: now, pending: true },
-  );
-  offlineSaveQueued = true;
-  await synchronizeCloudQueueNow([operation.id]);
-  status('Conteúdo criado e sincronizado com o GitHub.', 'ok');
-  return value;
-}
-
-
-function writerOperationId(prefix: string): string {
-  return typeof crypto.randomUUID === 'function'
-    ? prefix + '-' + crypto.randomUUID()
-    : prefix + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-}
-
-async function queueCloudTrash(
-  kind: OfflineTrashItem['kind'],
-  title: string,
-  resourceKey: string,
-  resources: Array<{
-    targetUrl: string;
-    restoreUrl: string;
-    value: Record<string, unknown>;
-    restoreBody: Record<string, unknown>;
-    deleteBody: Record<string, unknown>;
-  }>,
-): Promise<void> {
-  if (backendMode !== 'cloud') throw new Error('A lixeira sincronizada está disponível no modo cloud.');
-  if (!navigator.onLine) throw new Error('Conecte-se à internet para mover conteúdo para a lixeira.');
-  if (!resources.length) throw new Error('Nenhum documento Markdown foi encontrado para excluir.');
-  const existingTrash = await listRecords<OfflineTrashItem>('trash');
-  if (existingTrash.some((item) => item.resourceKey === resourceKey)) {
-    throw new Error('Este conteúdo já está na lixeira.');
-  }
-  const allOperations = await listRecords<OfflineSaveOperation>('operations');
-  const now = Date.now();
-  const deleteOperations: OfflineSaveOperation[] = [];
-  const removeOperationIds: string[] = [];
-  const files: OfflineTrashFile[] = [];
-  const documents: Array<{ key: string; value: Record<string, unknown>; cachedAt: number; pending?: boolean }> = [];
-
-  for (const resource of resources) {
-    const current = resource.value;
-    const prior = allOperations
-      .filter((operation) => operation.targetUrl === resource.targetUrl && operation.state !== 'applied')
-      .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
-    if (prior?.state === 'conflict') {
-      throw new Error('Resolva o conflito deste documento antes de movê-lo para a lixeira.');
-    }
-    const snapshot: Record<string, unknown> = {
-      ...current,
-      ...(prior?.body ?? {}),
-      path: prior?.path || current.path,
-    };
-    const path = String(snapshot.path ?? '');
-    if (!path) throw new Error('Um dos documentos não possui caminho válido no repositório.');
-    const base = prior?.base ?? current;
-    const baseSha = prior ? prior.baseSha : (typeof current._sha === 'string' ? current._sha : null);
-    if (baseSha === null && prior?.type !== 'create') {
-      throw new Error('Não há uma versão remota verificável para este documento. Atualize a biblioteca e tente novamente.');
-    }
-    const restoreBody = {
-      ...resource.restoreBody,
-      ...(snapshot.file && typeof snapshot.file === 'object' ? { file: snapshot.file } : {}),
-      ...(typeof snapshot.body === 'string' ? { body: snapshot.body } : {}),
-    };
-    files.push({
-      targetUrl: resource.targetUrl,
-      restoreUrl: resource.restoreUrl,
-      path,
-      restoreBody,
-      snapshot,
-      base,
-      baseSha,
-      priorOperation: prior,
-    });
-    if (prior) removeOperationIds.push(prior.id);
-    documents.push({
-      key: 'api:' + resource.targetUrl,
-      value: snapshot,
-      cachedAt: now,
-      pending: Boolean(prior),
-    });
-
-    // A create that has never reached GitHub is simply removed from the queue;
-    // its content remains recoverable from this trash snapshot.
-    if (baseSha !== null) {
-      deleteOperations.push({
-        id: writerOperationId('trash-delete'),
-        type: 'delete',
-        url: resource.targetUrl,
-        targetUrl: resource.targetUrl,
-        path,
-        baseSha,
-        body: { ...snapshot, ...resource.deleteBody },
-        base,
-        state: 'pending',
-        createdAt: now,
-        updatedAt: now,
-        trashId: '',
-      });
-    }
-  }
-
-  const trashId = writerOperationId('trash');
-  for (const operation of deleteOperations) operation.trashId = trashId;
-  const hasRemoteDeletes = deleteOperations.length > 0;
-  const item: OfflineTrashItem = {
-    id: trashId,
-    kind,
-    resourceKey,
-    title,
-    deletedAt: now,
-    state: hasRemoteDeletes ? 'pending' : 'synced',
-    operationIds: deleteOperations.map((operation) => operation.id),
-    files,
-    ...(!hasRemoteDeletes ? { syncedAt: now, expiresAt: now + 30 * 24 * 60 * 60 * 1000 } : {}),
-  };
-
-  await writeOfflineTrashMutation(deleteOperations, item, documents, [...new Set(removeOperationIds)]);
-  offlineSaveQueued = hasRemoteDeletes || offlineSaveQueued;
-  if (deleteOperations.length) await synchronizeCloudQueueNow(deleteOperations.map((operation) => operation.id));
-  status('Conteúdo movido para a lixeira e sincronizado com o GitHub.', 'ok');
-}
-
-async function queueCloudPostDelete(id: string): Promise<void> {
-  const targetUrl = '/api/post/' + encodeURIComponent(id);
-  const post = await api<Post>('GET', targetUrl) as Post & { _sha?: string };
-  await queueCloudTrash('post', post.file.title, 'post:' + id, [{
-    targetUrl,
-    restoreUrl: '/api/post/save',
-    value: post as unknown as Record<string, unknown>,
-    restoreBody: { id, file: post.file, body: post.body, changeDate: false },
-    deleteBody: { id },
-  }]);
-}
-
-async function queueCloudDocumentDelete(projectId: string, kind: ProjectDocumentKind, id: string): Promise<void> {
-  const targetUrl = '/api/project-document?' + new URLSearchParams({ project: projectId, kind, id }).toString();
-  const doc = await api<ProjectDocument>('GET', targetUrl) as ProjectDocument & { _sha?: string };
-  await queueCloudTrash('document', doc.file.title, 'document:' + projectId + ':' + kind + ':' + id, [{
-    targetUrl,
-    restoreUrl: '/api/project-document/save',
-    value: doc as unknown as Record<string, unknown>,
-    restoreBody: { projectId, kind, id, file: doc.file, body: doc.body },
-    deleteBody: { id, projectId, kind },
-  }]);
-}
-
-async function queueCloudProjectDelete(id: string): Promise<void> {
-  const targetUrl = '/api/project/' + encodeURIComponent(id);
-  const project = await api<Project>('GET', targetUrl) as Project & { _sha?: string };
-  const resources: Array<{
-    targetUrl: string;
-    restoreUrl: string;
-    value: Record<string, unknown>;
-    restoreBody: Record<string, unknown>;
-    deleteBody: Record<string, unknown>;
-  }> = [{
-    targetUrl,
-    restoreUrl: '/api/project/save',
-    value: project as unknown as Record<string, unknown>,
-    restoreBody: { id, file: project.file, body: project.body },
-    deleteBody: { id, projectId: id },
-  }];
-  for (const document of project.documents ?? []) {
-    const docUrl = '/api/project-document?' + new URLSearchParams({
-      project: id, kind: document.kind, id: document.id,
-    }).toString();
-    const doc = await api<ProjectDocument>('GET', docUrl) as ProjectDocument & { _sha?: string };
-    resources.push({
-      targetUrl: docUrl,
-      restoreUrl: '/api/project-document/save',
-      value: doc as unknown as Record<string, unknown>,
-      restoreBody: {
-        projectId: id, kind: document.kind, id: document.id,
-        file: doc.file, body: doc.body,
-      },
-      deleteBody: { id: document.id, projectId: id, kind: document.kind },
-    });
-  }
-  await queueCloudTrash('project', project.file.title, 'project:' + id, resources);
-}
-
-async function markTrashGroupsSynced(operations: OfflineSaveOperation[]): Promise<void> {
-  const trashIds = [...new Set(operations
-    .map((operation) => operation.trashId)
-    .filter((id): id is string => typeof id === 'string'))];
-  for (const id of trashIds) {
-    const item = await readRecord<OfflineTrashItem>('trash', id);
-    if (!item || item.state === 'synced') continue;
-    const remaining = (await listRecords<OfflineSaveOperation>('operations'))
-      .some((operation) => operation.trashId === id && operation.state !== 'applied');
-    if (!remaining) {
-      item.state = 'synced';
-      item.syncedAt = Date.now();
-      item.expiresAt = item.syncedAt + 30 * 24 * 60 * 60 * 1000;
-      await writeRecord('trash', item);
-    }
-  }
-}
-
-async function purgeExpiredTrash(): Promise<void> {
-  const now = Date.now();
-  const items = await listRecords<OfflineTrashItem>('trash').catch(() => []);
-  for (const item of items) {
-    if (item.state !== 'synced' || typeof item.expiresAt !== 'number' || item.expiresAt > now) continue;
-    for (const file of item.files) {
-      const store = apiCacheStore(file.targetUrl);
-      if (store) await removeRecord(store, 'api:' + file.targetUrl);
-    }
-    if (item.resourceKey.startsWith('post:')) {
-      await removeRecord('catalog', 'selection:post:' + item.resourceKey.slice(5));
-    } else if (item.resourceKey.startsWith('project:')) {
-      await removeRecord('catalog', 'selection:project:' + item.resourceKey.slice(8));
-    }
-    // Binary assets are deliberately retained until shared-resource references
-    // can be proven absent from every remaining document.
-    await removeRecord('trash', item.id);
-  }
-}
-
-async function restoreOfflineTrash(id: string): Promise<void> {
-  const item = await readRecord<OfflineTrashItem>('trash', id);
-  if (!item) return;
-  const currentOperations = await listRecords<OfflineSaveOperation>('operations');
-  const deleteOperations = currentOperations.filter((operation) => operation.trashId === id);
-  const restoredOperations: OfflineSaveOperation[] = [];
-  const documents: Array<{ key: string; value: Record<string, unknown>; cachedAt: number; pending?: boolean }> = [];
-  const now = Date.now();
-
-  for (const file of item.files) {
-    documents.push({
-      key: 'api:' + file.targetUrl,
-      value: file.snapshot,
-      cachedAt: now,
-      pending: item.state === 'synced',
-    });
-    if (item.state === 'pending') {
-      if (file.priorOperation) restoredOperations.push(file.priorOperation);
-      continue;
-    }
-    restoredOperations.push({
-      id: writerOperationId('trash-restore'),
-      type: 'create',
-      url: file.restoreUrl,
-      targetUrl: file.targetUrl,
-      path: file.path,
-      baseSha: null,
-      body: file.restoreBody,
-      base: { body: '', file: {} },
-      state: 'pending',
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-  await restoreOfflineTrashMutation(
-    id,
-    restoredOperations,
-    documents,
-    deleteOperations.map((operation) => operation.id),
-  );
-  await loadCatalog();
-  if ($('#library-results')) renderLibraryResults();
-  await renderOfflineTrash();
-  status(
-    item.state === 'synced'
-      ? 'Restauração preparada localmente · sincronize para recriar os arquivos no GitHub.'
-      : 'Exclusão cancelada. O conteúdo foi restaurado na biblioteca.',
-    'ok',
-  );
-}
-
-async function renderOfflineTrash(): Promise<void> {
-  const target = $('#offline-trash-items');
-  if (!target) return;
-  await purgeExpiredTrash();
-  const items = (await listRecords<OfflineTrashItem>('trash')).sort((a, b) => b.deletedAt - a.deletedAt);
-  if (!items.length) {
-    target.innerHTML = '<p>Nenhum conteúdo na lixeira.</p>';
-    return;
-  }
-  target.innerHTML = items.map((item) =>
-    '<article class="offline-conflict-card"><div class="offline-conflict-heading"><strong>' + esc(item.title) + '</strong>' +
-    '<span>' + esc(item.kind === 'post' ? 'Post' : item.kind === 'project' ? 'Projeto' : 'Documento') +
-    ' · ' + esc(new Date(item.deletedAt).toLocaleString()) + ' · ' +
-    (item.state === 'synced' ? 'excluído/salvo localmente · retenção de 30 dias' : 'aguardando sincronização') +
-    '</span></div><button class="button" type="button" data-trash-restore="' + esc(item.id) + '">Restaurar</button></article>',
-  ).join('');
-  target.querySelectorAll<HTMLButtonElement>('[data-trash-restore]').forEach((button) => {
-    button.addEventListener('click', () => {
-      void restoreOfflineTrash(button.dataset.trashRestore!).catch((error) => status(formatError(error), 'error'));
-    });
-  });
-}
-
-function sameRemoteDocument(remote: Record<string, unknown>, base: Record<string, unknown>): boolean {
-  if (typeof base._sha === 'string' && remote._sha !== base._sha) return false;
-  return String(remote.body ?? '') === String(base.body ?? '') &&
-    JSON.stringify(remote.file ?? {}) === JSON.stringify(base.file ?? {});
-}
-
-async function renderOfflineConflicts(): Promise<void> {
-  const target = $('#offline-conflicts');
-  if (!target) return;
-  const operations = await listRecords<OfflineSaveOperation>('operations').catch(() => []);
-  const conflicts = operations.filter((operation) => operation.state === 'conflict');
-  if (!conflicts.length) {
-    target.innerHTML = '';
-    return;
-  }
-
-  target.innerHTML = '<section class="offline-conflicts-section"><h3>Conflitos que precisam de decisão</h3>' +
-    conflicts.map((operation) => {
-      const localBody = String(operation.body.body ?? '');
-      const remoteBody = String(operation.remoteSnapshot?.body ?? '(Versão remota indisponível)');
-      const title = String((operation.body.file as Record<string, unknown> | undefined)?.title ??
-        operation.body.id ?? operation.targetUrl);
-      return '<article class="offline-conflict-card">' +
-        '<div class="offline-conflict-heading"><strong>' + esc(title) + '</strong>' +
-        '<span>' + esc(operation.error ?? 'As versões divergiram.') + '</span></div>' +
-        '<details><summary>Comparar texto local e remoto</summary>' +
-        '<div class="offline-conflict-compare"><div><label>VERSÃO LOCAL</label><pre>' + esc(localBody) + '</pre></div>' +
-        '<div><label>VERSÃO REMOTA</label><pre>' + esc(remoteBody) + '</pre></div></div>' +
-        '<p>Para mesclar manualmente, ajuste o documento no editor e depois escolha “Manter local”.</p></details>' +
-        '<div class="offline-conflict-actions"><button class="button" type="button" data-conflict-choice="local" data-operation-id="' + esc(operation.id) + '">Manter local</button>' +
-        '<button class="button" type="button" data-conflict-choice="remote" data-operation-id="' + esc(operation.id) + '">Usar remota</button></div>' +
-        '</article>';
-    }).join('') + '</section>';
-
-  target.querySelectorAll<HTMLButtonElement>('[data-conflict-choice]').forEach((button) => {
-    button.addEventListener('click', () => {
-      void resolveOfflineConflict(
-        button.dataset.operationId!,
-        button.dataset.conflictChoice as 'local' | 'remote',
-      );
-    });
-  });
-}
-
-async function resolveOfflineConflict(
-  id: string,
-  choice: 'local' | 'remote',
-): Promise<void> {
-  const operation = await readRecord<OfflineSaveOperation>('operations', id);
-  if (!operation || operation.state !== 'conflict') return;
-  if (!window.confirm(
-    choice === 'local'
-      ? 'Manter a versão local? Na próxima sincronização, ela será enviada sobre a versão remota atual.'
-      : 'Usar a versão remota? A cópia local divergente e sua operação pendente serão descartadas.',
-  )) return;
-
-  let remote = operation.remoteSnapshot;
-  if (!remote) {
-    const response = await fetch(operation.targetUrl, { cache: 'no-store' });
-    if (!response.ok) {
-      status('Não foi possível consultar a versão remota para resolver o conflito.', 'error');
-      return;
-    }
-    remote = await response.json() as Record<string, unknown>;
-  }
-
-  if (choice === 'local') {
-    // Only a create collision becomes an update. A delete remains a delete,
-    // rebased to the remote SHA that the user explicitly accepted.
-    if (operation.type === 'create') operation.type = 'update';
-    operation.base = remote;
-    operation.baseSha = typeof remote._sha === 'string' ? remote._sha : null;
-    operation.path = typeof remote.path === 'string' ? remote.path : operation.path;
-    operation.state = 'pending';
-    operation.error = undefined;
-    operation.remoteSnapshot = undefined;
-    operation.updatedAt = Date.now();
-    await writeRecord('operations', operation);
-    status('Versão local preservada. Revise o documento e sincronize novamente.', 'warn');
-  } else {
-    if (operation.type === 'delete' && operation.trashId) {
-      await restoreOfflineTrash(operation.trashId);
-      status('Exclusão cancelada. A versão remota foi mantida.', 'ok');
-      return;
-    }
-    await cacheApiResponse(operation.targetUrl, remote);
-    await removeRecord('operations', operation.id);
-    status('Versão remota escolhida. Reabra o documento para carregar a cópia remota.', 'ok');
-  }
-  await renderOfflineConflicts();
-}
-
-function normalizeCloudOperation(operation: OfflineSaveOperation): boolean {
-  const legacy = operation as unknown as { type?: unknown; action?: unknown; operation?: unknown };
-  const rawType = String(legacy.type ?? legacy.action ?? legacy.operation ?? '').toLowerCase();
-  if (['create', 'update', 'delete', 'asset'].includes(rawType)) return true;
-  const body = operation.body && typeof operation.body === 'object' ? operation.body : {};
-  const route = String(operation.url ?? '');
-  let inferred: OfflineSaveOperation['type'] | null = null;
-  // IndexedDB survives deployments: adapt known records from earlier Writer V2 builds.
-  if ((route === '/api/asset' || route.startsWith('/api/asset?') || operation.targetUrl.startsWith('/api/asset?')) && typeof body.content === 'string') inferred = 'asset';
-  else if (operation.trashId || ['remove', 'trash', 'delete-file', 'delete_file'].includes(rawType)) inferred = 'delete';
-  else if (['restore', 'restore-file', 'restore_file', 'insert', 'new', 'create-file', 'create_file'].includes(rawType)) inferred = operation.baseSha ? 'update' : 'create';
-  else if (['save', 'publish', 'write', 'upsert', 'mutation', 'update-file', 'update_file',
-    'insert', 'new', 'create-file', 'create_file', 'post', 'project', 'document'].includes(rawType) ||
-    ['/api/post/save', '/api/project/save', '/api/project-document/save'].includes(route)) inferred = operation.baseSha ? 'update' : 'create';
-  if (!inferred) return false;
-  operation.type = inferred;
-  operation.updatedAt = Date.now();
-  return true;
-}
-
-async function synchronizeCloudOperations(
-  operations: OfflineSaveOperation[],
-  report: (message: string, mode?: 'ok' | 'warn' | 'error') => void,
-): Promise<void> {
-  const ready: OfflineSaveOperation[] = [];
-  const alreadyAbsent: OfflineSaveOperation[] = [];
-  const blockedTrashIds = new Set<string>();
-  let failures = 0;
-  let migratedOperations = 0;
-  let unsupportedOperations = 0;
-  let conflicts = operations.filter((operation) => operation.state === 'conflict').length;
-  const supportedOperations: OfflineSaveOperation[] = [];
-  for (const operation of operations) {
-    const previousType = String((operation as unknown as { type?: unknown }).type ?? '');
-    if (!normalizeCloudOperation(operation)) {
-      operation.state = 'failed';
-      operation.error = 'Operação antiga não identificada com segurança. O registro foi preservado neste dispositivo.';
-      operation.updatedAt = Date.now();
-      await writeRecord('operations', operation);
-      unsupportedOperations += 1;
-      failures += 1;
-      continue;
-    }
-    if (operation.type !== previousType) {
-      await writeRecord('operations', operation);
-      migratedOperations += 1;
-    }
-    supportedOperations.push(operation);
-  }
-  operations = supportedOperations;
-  for (const operation of operations) {
-    if (operation.state === 'conflict' && operation.trashId) blockedTrashIds.add(operation.trashId);
-  }
-
-  for (const operation of operations) {
-    if (operation.state === 'conflict') continue;
-    if (operation.state === 'applied') continue;
-    if (operation.type === 'asset') {
-      if (!operation.path || typeof operation.body.content !== 'string') {
-        operation.state = 'failed';
-        operation.error = 'O arquivo pendente está incompleto. Selecione-o novamente.';
-        operation.updatedAt = Date.now();
-        await writeRecord('operations', operation);
-        failures += 1;
-      } else ready.push(operation);
-      continue;
-    }
-    if (!operation.path || ((operation.type === 'update' || operation.type === 'delete') && !operation.baseSha)) {
-      operation.state = 'failed';
-      operation.error = 'A cópia local não contém a referência da versão remota. Baixe o documento novamente antes de sincronizar.';
-      operation.updatedAt = Date.now();
-      await writeRecord('operations', operation);
-      failures += 1;
-      continue;
-    }
-
-    try {
-      const response = await fetch(operation.targetUrl, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-      });
-      if (operation.type === 'create' && response.status === 404) {
-        ready.push(operation);
-        continue;
-      }
-      if (operation.type === 'delete' && response.status === 404) {
-        alreadyAbsent.push(operation);
-        continue;
-      }
-      if (!response.ok) throw new Error('Não foi possível consultar a versão remota (HTTP ' + response.status + ').');
-      const remote = await response.json() as Record<string, unknown>;
-      if (operation.type === 'create' || !sameRemoteDocument(remote, operation.base)) {
-        operation.state = 'conflict';
-        operation.error = operation.type === 'create'
-          ? 'Já existe um documento remoto com este identificador. O conteúdo local foi preservado.'
-          : operation.type === 'delete'
-            ? 'O documento mudou remotamente desde que foi movido para a lixeira.'
-            : 'O documento mudou remotamente desde a última cópia local.';
-        operation.remoteSnapshot = remote;
-        operation.updatedAt = Date.now();
-        await writeRecord('operations', operation);
-        conflicts += 1;
-        if (operation.trashId) blockedTrashIds.add(operation.trashId);
-      } else {
-        ready.push(operation);
-      }
-    } catch (error) {
-      operation.state = 'failed';
-      operation.error = formatError(error);
-      operation.updatedAt = Date.now();
-      await writeRecord('operations', operation);
-      failures += 1;
-      if (operation.trashId) blockedTrashIds.add(operation.trashId);
-    }
-  }
-
-  for (let index = ready.length - 1; index >= 0; index -= 1) {
-    if (ready[index].trashId && blockedTrashIds.has(ready[index].trashId!)) ready.splice(index, 1);
-  }
-
-  if (!ready.length) {
-    if (alreadyAbsent.length) {
-      await Promise.all(alreadyAbsent.map((operation) => removeRecord('operations', operation.id)));
-      await markTrashGroupsSynced(alreadyAbsent);
-      await renderOfflineTrash();
-    }
-    await renderOfflineConflicts();
-    report(
-      conflicts
-        ? conflicts + ' conflito(s) preservado(s)' + (failures ? '; ' + failures + ' falha(s) de consulta.' : '.')
-        : 'Nenhuma atualização pronta para sincronizar. ' + failures + ' operação(ões) continuam na fila.',
-      conflicts || unsupportedOperations ? 'warn' : 'error',
-    );
-    return;
-  }
-
-  const makeSyncPayload = () => JSON.stringify({
-    message: 'Writer: sincronização manual (' + ready.length + ' operação(ões))',
-    operations: ready.map((operation) => ({
-      id: operation.id,
-      type: operation.type,
-      path: operation.path,
-      baseSha: operation.baseSha,
-      url: operation.url,
-      body: operation.body,
-    })),
-  });
-  let syncPayload = makeSyncPayload();
-  while (new TextEncoder().encode(syncPayload).length > 3.5 * 1024 * 1024) {
-    const lastAsset = ready.map((operation, index) => operation.type === 'asset' ? index : -1).filter((index) => index >= 0).pop();
-    if (lastAsset === undefined) {
-      report('O lote de documentos excede o limite seguro de envio. Sincronize menos alterações por vez.', 'error');
-      return;
-    }
-    ready.splice(lastAsset, 1);
-    syncPayload = makeSyncPayload();
-  }
-
-  let response: Response;
-  try {
-    response = await fetch('/api/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: syncPayload,
-    });
-  } catch (error) {
-    report('Não foi possível conectar ao backend cloud. A fila local foi preservada: ' + formatError(error), 'error');
-    return;
-  }
-
-  const result = await response.json().catch(() => ({})) as { error?: string; commitSha?: string };
-  if (!response.ok) {
-    if (response.status === 409) {
-      for (const operation of ready) {
-        if (operation.type === 'asset') continue;
-        try {
-          const remoteResponse = await fetch(operation.targetUrl, { cache: 'no-store' });
-          if (!remoteResponse.ok) continue;
-          const remote = await remoteResponse.json() as Record<string, unknown>;
-          if (!sameRemoteDocument(remote, operation.base)) {
-            operation.state = 'conflict';
-            operation.error = result.error || 'O documento mudou remotamente durante a sincronização.';
-            operation.remoteSnapshot = remote;
-            operation.updatedAt = Date.now();
-            await writeRecord('operations', operation);
-            conflicts += 1;
-          }
-        } catch {
-          // The queued local version is kept unchanged when remote verification fails.
-        }
-      }
-    }
-    // Persist the backend's actual rejection on every operation that remains
-    // pending. Otherwise synchronizeCloudQueueNow can only show a generic
-    // "GitHub did not confirm" message and hide the actionable HTTP error.
-    for (const operation of ready) {
-      if (operation.state === 'conflict') continue;
-      operation.state = 'failed';
-      operation.error = result.error || ('O backend recusou a sincronização (HTTP ' + response.status + ').');
-      operation.updatedAt = Date.now();
-      await writeRecord('operations', operation);
-    }
-    await renderOfflineConflicts();
-    report(
-      result.error || 'O backend cloud não confirmou a sincronização. As alterações continuam guardadas neste dispositivo.',
-      response.status === 409 ? 'warn' : 'error',
-    );
-    return;
-  }
-
-  const completed = [...ready, ...alreadyAbsent];
-  // Keep object URLs alive for the currently open editor; a reload will read
-  // the published asset from the cloud API instead.
-  await Promise.all(completed.map((operation) => removeRecord('operations', operation.id)));
-  await markTrashGroupsSynced(completed);
-  for (const operation of ready) {
-    if (operation.type === 'delete' || operation.type === 'asset') continue;
-    try {
-      const remoteResponse = await fetch(operation.targetUrl, { cache: 'no-store' });
-      if (remoteResponse.ok) {
-        const saved = await remoteResponse.json();
-        await cacheApiResponse(operation.targetUrl, saved);
-      }
-    } catch {
-      // The commit is authoritative; cache refresh can happen on next online read.
-    }
-  }
-
-  try {
-    await loadCatalog();
-    await loadGitStatus();
-  } catch {
-    // The commit is confirmed; local editor and queued document snapshots remain safe.
-  }
-  await renderOfflineConflicts();
-  await renderOfflineTrash();
-  const syncedAssets = ready.filter((operation) => operation.type === 'asset').length;
-  const syncedDocuments = ready.length - syncedAssets;
-  const summary = syncedAssets && !syncedDocuments
-    ? syncedAssets + ' arquivo(s) sincronizado(s) no GitHub.'
-    : syncedAssets
-      ? syncedDocuments + ' documento(s) e ' + syncedAssets + ' arquivo(s) sincronizado(s) no GitHub.'
-      : syncedDocuments + ' documento(s) sincronizado(s) no GitHub.';
-  report(
-    summary + ' Commit ' + String(result.commitSha ?? '').slice(0, 7) + '.' +
-      (migratedOperations ? ' ' + migratedOperations + ' operação(ões) antigas adaptadas.' : '') +
-      (unsupportedOperations ? ' ' + unsupportedOperations + ' operação(ões) antigas preservadas para revisão.' : ''),
-    unsupportedOperations ? 'warn' : 'ok',
-  );
-}
-
-async function synchronizeCloudQueueNow(operationIds: string[]): Promise<void> {
-  if (!navigator.onLine) throw new Error('Sem conexão. O Writer só salva alterações quando está online.');
-  await loadBackendMode();
-  if (backendMode !== 'cloud') throw new Error('A sincronização imediata exige o modo cloud.');
-  const selected = (await listRecords<OfflineSaveOperation>('operations'))
-    .filter((operation) => operationIds.includes(operation.id));
-  if (!selected.length) return;
-  await synchronizeCloudOperations(selected, (message, mode = 'ok') => status(message, mode));
-  const allRemaining = await listRecords<OfflineSaveOperation>('operations');
-  offlineSaveQueued = allRemaining.some((operation) => operation.state !== 'applied');
-  const remaining = allRemaining
-    .filter((operation) => operationIds.includes(operation.id) && operation.state !== 'applied');
-  if (remaining.length) {
-    const detail = remaining.map((operation) => operation.error).filter(Boolean).join(' ');
-    throw new Error(detail || 'O GitHub não confirmou a operação. O conteúdo foi preservado localmente para recuperação.');
-  }
-}
-
-async function synchronizeOfflineChanges(): Promise<void> {
-  const settingsStatus = $('#settings-status');
-  const report = (message: string, mode: 'ok' | 'warn' | 'error' = 'ok') => {
-    if (settingsStatus) settingsStatus.textContent = message;
-    status(message, mode);
-  };
-  if (!navigator.onLine) {
-    report('Sem conexão. As alterações continuam guardadas neste dispositivo.', 'warn');
-    return;
-  }
-  await loadBackendMode();
-
-  let operations: OfflineSaveOperation[];
-  try {
-    operations = (await listRecords<OfflineSaveOperation>('operations'))
-      .sort((a, b) => a.createdAt - b.createdAt);
-  } catch (error) {
-    report('Não foi possível ler a fila local: ' + formatError(error), 'error');
-    return;
-  }
-
-  if (!operations.length) {
-    report('Nenhuma alteração offline pendente.');
-    return;
-  }
-
-  if (backendMode === 'local' && operations.some((operation) => operation.type === 'create' || operation.type === 'delete' || operation.type === 'asset')) {
-    report('Há operações da biblioteca cloud na fila. Retorne ao modo cloud para sincronizá-las; os dados foram preservados.', 'error');
-    return;
-  }
-  report('Verificando ' + operations.length + ' operação(ões) offline…', 'warn');
-  if (backendMode === 'cloud') {
-    await synchronizeCloudOperations(operations, report);
-    return;
-  }
-
-  let conflicts = 0;
-  let failures = 0;
-
-  for (const operation of operations) {
-    if (operation.state === 'conflict') {
-      conflicts += 1;
-      continue;
-    }
-    if (operation.state === 'applied') continue;
-
-    try {
-      const remoteResponse = await fetch(operation.targetUrl, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-      });
-      if (!remoteResponse.ok) throw new Error('Não foi possível consultar a versão remota (HTTP ' + remoteResponse.status + ').');
-      const remote = await remoteResponse.json() as Record<string, unknown>;
-
-      if (!sameRemoteDocument(remote, operation.base)) {
-        operation.state = 'conflict';
-        operation.error = 'O documento mudou remotamente desde a última cópia local.';
-        operation.remoteSnapshot = remote;
-        operation.updatedAt = Date.now();
-        await writeRecord('operations', operation);
-        conflicts += 1;
-        continue;
-      }
-
-      const saveResponse = await fetch(operation.url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(operation.body),
-      });
-      if (!saveResponse.ok) throw new Error('O servidor recusou o salvamento (HTTP ' + saveResponse.status + ').');
-      const saved = await saveResponse.json();
-      operation.state = 'applied';
-      operation.error = undefined;
-      operation.updatedAt = Date.now();
-      await writeRecord('operations', operation);
-      await cacheApiResponse(operation.targetUrl, saved);
-    } catch (error) {
-      operation.state = 'failed';
-      operation.error = formatError(error);
-      operation.updatedAt = Date.now();
-      await writeRecord('operations', operation);
-      failures += 1;
-    }
-  }
-
-  const latest = await listRecords<OfflineSaveOperation>('operations');
-  const applied = latest.filter((operation) => operation.state === 'applied');
-  if (applied.length) {
-    try {
-      await api('POST', '/api/git/commit', {
-        message: 'writer: sincronização offline (' + applied.length + ' documento(s))',
-      });
-      await api('POST', '/api/git/push', {});
-      await Promise.all(applied.map((operation) => removeRecord('operations', operation.id)));
-      await loadCatalog();
-    } catch (error) {
-      report(
-        'Os documentos foram enviados ao servidor, mas o commit/push não foi confirmado. A fila foi preservada para tentar novamente: ' + formatError(error),
-        'error',
-      );
-      return;
-    }
-  }
-
-  const remaining = await listRecords<OfflineSaveOperation>('operations');
-  const pending = remaining.filter((operation) => operation.state !== 'conflict').length;
-  const conflictCount = remaining.filter((operation) => operation.state === 'conflict').length;
-  if (conflictCount || conflicts) {
-    report(
-      'Sincronização parcial: ' + applied.length + ' documento(s) enviado(s), ' +
-      conflictCount + ' conflito(s) preservado(s)' + (pending ? ', ' + pending + ' pendência(s) com erro.' : '.'),
-      'warn',
-    );
-  } else if (pending || failures) {
-    report('Sincronização incompleta. ' + pending + ' operação(ões) continuam na fila.', 'warn');
-  } else {
-    report(applied.length + ' documento(s) sincronizado(s) e enviados ao GitHub.');
-  }
-  await renderOfflineConflicts();
+  if (!project._sha) throw new Error('Versão remota indisponível.');
+  operations.push({ type: 'delete', url: target, path: project.path, baseSha: project._sha, body: { id, projectId: id } });
+  await writeOnline(operations);
 }
 async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   if (backendMode === 'cloud' && !navigator.onLine) throw new Error('O Writer está no modo online. Conecte-se à internet para acessar ou alterar a biblioteca.');
-  if (backendMode === 'cloud' && method === 'GET') {
-    const pending = await readPendingLocalResponse<T>(url);
-    if (pending !== null) return pending;
+  if (backendMode === 'cloud' && method === 'POST' && ['/api/post/save', '/api/project/save', '/api/project-document/save'].includes(url)) {
+    const current = url === '/api/post/save' ? state.currentPost : url === '/api/project/save' ? state.currentProject : state.currentDoc;
+    const sha = (current as (typeof current & { _sha?: string }))?._sha;
+    if (!current || !sha) throw new Error('Versão remota indisponível. Reabra o documento antes de salvar.');
+    let target: string;
+    if (url === '/api/post/save') target = '/api/post/' + encodeURIComponent(current.id);
+    else if (url === '/api/project/save') target = '/api/project/' + encodeURIComponent(current.id);
+    else {
+      const doc = state.currentDoc!;
+      target = '/api/project-document?' + new URLSearchParams({ project: doc.projectId, kind: doc.kind, id: doc.id }).toString();
+    }
+    await writeOnline([{ type: 'update', url, path: current.path, baseSha: sha, body: body as Record<string, unknown> }]);
+    return await api<T>('GET', target);
   }
-  if (backendMode === 'cloud' && method === 'POST' && offlineSaveTarget(url, (body && typeof body === 'object' ? body : {}) as Record<string, unknown>)) {
-    const queued = await queueOfflineSave(url, body);
-    if (queued !== null) return queued as T;
-    throw new Error('Este documento precisa ser baixado para a biblioteca offline antes de ser editado no modo cloud.');
-  }
-
   const headers: Record<string, string> = {};
   let payload: BodyInit | undefined;
   if (body instanceof FormData) payload = body;
@@ -1039,25 +122,6 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   try {
     response = await fetch(url, { method, headers, body: payload });
   } catch (error) {
-    if (method === 'GET' && backendMode !== 'cloud') {
-      try {
-        const cached = await readCachedApiResponse<T>(url);
-        if (cached !== null) {
-          status('Offline · usando a última cópia local disponível', 'warn');
-          return cached;
-        }
-      } catch {
-        // Report the original network error if IndexedDB is also unavailable.
-      }
-    }
-    if (method === 'POST' && backendMode !== 'cloud') {
-      try {
-        const queued = await queueOfflineSave(url, body);
-        if (queued !== null) return queued as T;
-      } catch {
-        // Do not hide the original network error if the local queue cannot persist.
-      }
-    }
     throw new Error(formatError(error));
   }
 
@@ -1095,10 +159,6 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
       429: 'Muitas solicitações em pouco tempo. Aguarde um instante e tente novamente.',
     };
     throw new Error(knownStatus[response.status] || `Falha na solicitação (HTTP ${response.status}).`);
-  }
-  if (response.ok && method === 'GET' && isJson) {
-    try { await cacheApiResponse(url, result); }
-    catch { /* network data remains usable if local quota/storage is unavailable */ }
   }
   return result as T;
 }
@@ -1223,7 +283,6 @@ function persistRecovery() {
   };
   const serialized = JSON.stringify(snapshot);
   try { localStorage.setItem('writer-v2-recovery', serialized); } catch { /* IndexedDB is the primary durable copy */ }
-  void writeRecovery(snapshot).catch(() => { /* keep the synchronous localStorage fallback */ });
 }
 
 window.addEventListener('pagehide', () => {
@@ -1241,7 +300,6 @@ window.addEventListener('beforeunload', (event) => {
 
 async function restoreRecoveryIfMatches() {
   if (state.currentDoc?.file.encryption) return;
-  const indexedRecovery = await readRecovery<Record<string, unknown>>().catch(() => null);
   const legacyRaw = storageGet('writer-v2-recovery');
   let legacyRecovery: Record<string, unknown> | null = null;
   try {
@@ -1249,12 +307,7 @@ async function restoreRecoveryIfMatches() {
   } catch {
     legacyRecovery = null;
   }
-  // localStorage remains a fallback, but an older snapshot must not shadow IndexedDB.
-  const indexedTimestamp = Number(indexedRecovery?.timestamp ?? 0);
-  const legacyTimestamp = Number(legacyRecovery?.timestamp ?? 0);
-  const recoveryValue = indexedTimestamp > legacyTimestamp
-    ? indexedRecovery
-    : (legacyRecovery ?? indexedRecovery);
+  const recoveryValue = legacyRecovery;
   if (!recoveryValue || !state.kind) return;
   try {
     const recovery = recoveryValue as {id?: string; kind?: string; projectId?: string; body?: string; title?: string; timestamp?: number; meta?: Record<string, unknown>};
@@ -1279,7 +332,7 @@ async function restoreRecoveryIfMatches() {
 function clearRecovery() {
   if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
   const raw = storageGet('writer-v2-recovery');
-  if (!raw) { void clearRecoveryRecord().catch(() => {}); return; }
+  if (!raw) return;
   try {
     const recovery = JSON.parse(raw);
     const projectId = state.currentDoc?.projectId ?? state.currentProject?.id ?? '';
@@ -1334,78 +387,8 @@ async function loadCatalog() {
   ]);
   const mergedPosts = [...posts];
   const mergedProjects = [...projects];
-  if (backendMode === 'cloud') {
-    const pendingCreates = (await listRecords<OfflineSaveOperation>('operations').catch(() => []))
-      .filter((operation) => operation.type === 'create' && operation.state !== 'applied')
-      .sort((a, b) => a.createdAt - b.createdAt);
-    for (const operation of pendingCreates) {
-      const cached = await readRecord<{ key: string; value: Record<string, unknown> }>(
-        'documents',
-        'api:' + operation.targetUrl,
-      );
-      const value = cached?.value;
-      if (!value) continue;
-      if (operation.targetUrl.startsWith('/api/post/')) {
-        const post = value as unknown as Post;
-        if (!mergedPosts.some((item) => item.id === post.id)) {
-          mergedPosts.push({
-            id: post.id, title: post.file.title, pubDate: post.file.pubDate,
-            draft: post.file.draft, tags: post.file.tags ?? [],
-          });
-        }
-      } else if (operation.targetUrl.startsWith('/api/project/') && !operation.targetUrl.includes('?')) {
-        const project = value as unknown as Project;
-        if (!mergedProjects.some((item) => item.id === project.id)) {
-          mergedProjects.push({
-            id: project.id, title: project.file.title, type: project.file.type,
-            description: project.file.description, published: project.file.published,
-            ...(project.file.cover ? { cover: project.file.cover } : {}),
-            documents: project.documents ?? [],
-          });
-        }
-      } else if (operation.targetUrl.startsWith('/api/project-document?')) {
-        const query = new URL(operation.targetUrl, window.location.origin).searchParams;
-        const projectId = query.get('project') ?? '';
-        const kind = query.get('kind') as ProjectDocumentKind;
-        const doc = value as unknown as ProjectDocument;
-        let project = mergedProjects.find((item) => item.id === projectId);
-        if (!project) {
-          const parent = await readRecord<{ key: string; value: Project }>('documents', 'api:/api/project/' + projectId);
-          if (parent?.value) {
-            project = {
-              id: parent.value.id, title: parent.value.file.title, type: parent.value.file.type,
-              description: parent.value.file.description, published: parent.value.file.published,
-              ...(parent.value.file.cover ? { cover: parent.value.file.cover } : {}),
-              documents: parent.value.documents ?? [],
-            };
-            mergedProjects.push(project);
-          }
-        }
-        if (project && !project.documents.some((item) => item.id === doc.id && item.kind === kind)) {
-          project.documents.push({
-            id: doc.id, kind, title: doc.file.title, published: doc.file.published,
-            order: doc.file.order, path: doc.path,
-          });
-        }
-      }
-    }
-  }
-  const trashItems = (await listRecords<OfflineTrashItem>('trash').catch(() => []))
-    .filter((item) => item.state === 'pending' || item.state === 'synced');
-  const trashedPosts = new Set(trashItems.filter((item) => item.resourceKey.startsWith('post:')).map((item) => item.resourceKey.slice(5)));
-  const trashedProjects = new Set(trashItems.filter((item) => item.resourceKey.startsWith('project:')).map((item) => item.resourceKey.slice(8)));
-  const trashedDocuments = new Set(trashItems
-    .filter((item) => item.resourceKey.startsWith('document:'))
-    .map((item) => item.resourceKey));
-  state.posts = mergedPosts.filter((post) => !trashedPosts.has(post.id));
-  state.projects = mergedProjects
-    .filter((project) => !trashedProjects.has(project.id))
-    .map((project) => ({
-      ...project,
-      documents: project.documents.filter((doc) =>
-        !trashedDocuments.has('document:' + project.id + ':' + doc.kind + ':' + doc.id),
-      ),
-    }));
+  state.posts = mergedPosts;
+  state.projects = mergedProjects;
 }
 function renderLibrary() {
   document.documentElement.dataset.writerPalette = state.palette;
@@ -1700,10 +683,7 @@ function fillMetadata() {
     bannerPreview.hidden = true;
     bannerPreview.onload = () => { state.bannerAvailable = true; bannerPreview.hidden = false; const removeButton = $('#remove-post-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); bannerPreview.style.objectFit = p.file.bannerFit ?? 'cover'; };
     bannerPreview.onerror = () => { if (!p.file.bannerPosition && !p.file.bannerFit) state.bannerAvailable = false; bannerPreview.hidden = true; const removeButton = $('#remove-post-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = true; };
-    const pendingBanner = [...pendingAssetUrls.entries()].find(([assetPath]) =>
-      assetPath.startsWith('content/posts/' + p.id + '/banner-'),
-    )?.[1];
-    bannerPreview.src = pendingBanner ?? '/api/post-banner?post=' + encodeURIComponent(p.id) + '&v=' + Date.now();
+    bannerPreview.src = '/api/post-banner?post=' + encodeURIComponent(p.id) + '&v=' + Date.now();
   } else if (isProject && state.currentProject) {
     const p = state.currentProject;
     title.value = p.file.title; state.editor?.setMarkdown(p.body);
@@ -1722,10 +702,7 @@ function fillMetadata() {
     bannerPreview.hidden = !p.file.cover;
     if (p.file.cover) {
       const bannerName = p.file.cover.split('/').pop() || 'banner.webp';
-      const pendingBanner = [...pendingAssetUrls.entries()].find(([assetPath]) =>
-        assetPath.startsWith('apps/blog/public/projects/' + p.id + '/banner-'),
-      )?.[1];
-      bannerPreview.src = pendingBanner ?? '/api/project-image?project=' + encodeURIComponent(p.id) + '&name=' + encodeURIComponent(bannerName) + '&v=' + Date.now();
+      bannerPreview.src = '/api/project-image?project=' + encodeURIComponent(p.id) + '&name=' + encodeURIComponent(bannerName) + '&v=' + Date.now();
       bannerPreview.onload = () => { bannerPreview.hidden = false; const removeButton = $('#remove-project-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = false; bannerPreview.style.objectPosition = 'center ' + (p.file.bannerPosition ?? '50%'); };
       bannerPreview.onerror = () => { bannerPreview.hidden = true; const removeButton = $('#remove-project-banner') as HTMLButtonElement | null; if (removeButton) removeButton.hidden = true; };
     }
@@ -1754,29 +731,6 @@ async function openPost(id: string) {
 async function openProject(id: string) {
   if (state.projectKeyId !== id) { state.projectKey = null; state.projectKeyId = null; }
   state.currentProject = await api<Project>('GET', '/api/project/' + encodeURIComponent(id));
-  if (backendMode === 'cloud' && state.currentProject) {
-    const trashItems = await listRecords<OfflineTrashItem>('trash').catch(() => []);
-    const trashedDocuments = new Set(trashItems
-      .filter((item) => item.state === 'pending' || item.state === 'synced')
-      .map((item) => item.resourceKey));
-    state.currentProject.documents = state.currentProject.documents.filter((document) =>
-      !trashedDocuments.has('document:' + id + ':' + document.kind + ':' + document.id),
-    );
-    const pending = (await listRecords<OfflineSaveOperation>('operations').catch(() => []))
-      .filter((operation) => operation.type === 'create' && operation.targetUrl.startsWith('/api/project-document?'));
-    for (const operation of pending) {
-      const query = new URL(operation.targetUrl, window.location.origin).searchParams;
-      if (query.get('project') !== id) continue;
-      const cached = await readRecord<{ key: string; value: ProjectDocument }>('documents', 'api:' + operation.targetUrl);
-      const doc = cached?.value;
-      if (doc && !state.currentProject.documents.some((item) => item.id === doc.id && item.kind === doc.kind)) {
-        state.currentProject.documents.push({
-          id: doc.id, kind: doc.kind, title: doc.file.title,
-          published: doc.file.published, order: doc.file.order, path: doc.path,
-        });
-      }
-    }
-  }
   state.currentPost = null; state.currentDoc = null; state.kind = 'project'; state.preview = false;
   renderWorkspace(); $('#crumb-parent')!.textContent = 'PROJETO'; $('#crumb-title')!.textContent = state.currentProject.file.title;
   state.editor?.setMarkdown(state.currentProject.body); await loadGitStatus(); await restoreRecoveryIfMatches();
@@ -1821,7 +775,7 @@ function renderDocumentTree() {
   if (state.kind === 'post') {
     tree.innerHTML = '<p class="tree-note">Este post é um documento independente.</p>';
     actions.innerHTML = backendMode === 'cloud'
-      ? '<button class="text-button danger-text" id="delete-post">Mover para a lixeira</button>'
+      ? '<button class="text-button danger-text" id="delete-post">Excluir</button>'
       : '<button class="text-button" id="duplicate-post">Duplicar post</button><button class="text-button danger-text" id="delete-post">Excluir post</button>';
     $('#duplicate-post')?.addEventListener('click', () => void duplicateCurrentPost());
     $('#delete-post')!.addEventListener('click', () => void deleteCurrentPost());
@@ -1882,10 +836,10 @@ async function handleDocumentAction(event: Event) {
   const deleteButton = target.closest<HTMLButtonElement>('[data-delete-document]');
   if (deleteButton && state.currentProject && state.currentDoc && backendMode === 'cloud') {
     if (!confirmLeave()) return;
-    if (!window.confirm('Mover este documento para a lixeira? A exclusão será aplicada apenas na próxima sincronização manual.')) return;
+    if (!window.confirm('Excluir este documento do GitHub?')) return;
     const projectId = state.currentProject.id;
     try {
-      await queueCloudDocumentDelete(projectId, state.currentDoc.kind, state.currentDoc.id);
+      await deleteProjectDocument(projectId, state.currentDoc.kind, state.currentDoc.id);
       await loadCatalog();
       await openProject(projectId);
     } catch (error) { status(formatError(error), 'error'); }
@@ -1910,24 +864,11 @@ async function handleDocumentAction(event: Event) {
         projectId, id, kind, path, body: '',
         file: { title: title.trim(), published: true, order: nextOrder },
       };
-      await queueOfflineCreate('/api/project-document/save', targetUrl, path, {
+      await createOnline<ProjectDocument>('/api/project-document/save', targetUrl, path, {
         projectId, kind, id, file: doc.file, body: '',
-      }, doc);
-      state.currentProject.documents.push({
-        id, kind, title: doc.file.title, published: doc.file.published, order: doc.file.order, path,
-      });
-      await writeRecord('documents', {
-        key: 'api:' + projectTarget, value: state.currentProject,
-        cachedAt: Date.now(), pending: true,
       });
       await loadCatalog();
       await openProjectDocument(projectId, kind, id);
-      if (state.currentProject && !state.currentProject.documents.some((item) => item.id === id && item.kind === kind)) {
-        state.currentProject.documents.push({
-          id, kind, title: doc.file.title, published: doc.file.published, order: doc.file.order, path,
-        });
-        renderDocumentTree();
-      }
       return;
     }
     const doc = await api<ProjectDocument>('POST', '/api/project-document', { projectId: state.currentProject.id, kind, title });
@@ -2083,7 +1024,6 @@ function currentPostMeta(): PostMeta {
   };
 }
 async function saveCurrent(): Promise<boolean> {
-  offlineSaveQueued = false;
   if (state.saving) { status('Salvamento em andamento…', 'warn'); return false; }
   if (!state.kind) return false;
   if ((state.kind === 'chapter' || state.kind === 'supplement') && ($('#document-youtube-music') as HTMLInputElement).value.trim() && !youtubeVideoId(($('#document-youtube-music') as HTMLInputElement).value)) {
@@ -2140,7 +1080,7 @@ async function saveCurrent(): Promise<boolean> {
   state.dirty = false;
   clearRecovery();
   const savedMessage = backendMode === 'cloud' ? 'Salvo e sincronizado com o GitHub' : 'Salvo com sucesso';
-  status(catalogWarning || (offlineSaveQueued ? 'Há operações antigas aguardando recuperação' : savedMessage), catalogWarning || offlineSaveQueued ? 'warn' : 'ok');
+  status(catalogWarning || savedMessage, catalogWarning ? 'warn' : 'ok');
   return true;
 }
 async function publishCurrent() {
@@ -2206,9 +1146,9 @@ async function createNewPost() {
         file: { title, description: '', pubDate: date, tags: [], draft: true },
       };
       const targetUrl = '/api/post/' + encodeURIComponent(id);
-      await queueOfflineCreate('/api/post/save', targetUrl, post.path, {
+      await createOnline<Post>('/api/post/save', targetUrl, post.path, {
         id, file: post.file, body: '', changeDate: true,
-      }, post);
+      });
       state.posts.push({ id, title, pubDate: date, draft: true, tags: [] });
       renderLibraryResults();
       await openPost(id);
@@ -2232,9 +1172,9 @@ async function createNewProject() {
         documents: [],
       };
       const targetUrl = '/api/project/' + encodeURIComponent(id);
-      await queueOfflineCreate('/api/project/save', targetUrl, project.path, {
+      await createOnline<Project>('/api/project/save', targetUrl, project.path, {
         id, file: project.file, body: '',
-      }, project);
+      });
       state.projects.push({
         id, title: project.file.title, type, description: '', published: false, documents: [],
       });
@@ -2275,22 +1215,9 @@ async function fileBase64(file: File): Promise<string> {
   }
   return btoa(binary);
 }
-async function queueCloudAsset(path: string, file: File): Promise<void> {
-  if (!navigator.onLine) throw new Error('Conecte-se à internet para enviar arquivos ao GitHub.');
-  if (!file.size || file.size > 2 * 1024 * 1024) throw new Error('No modo cloud, cada arquivo pode ter até 2 MB.');
-  const operations = await listRecords<OfflineSaveOperation>('operations');
-  if (operations.some((item) => item.path === path && item.state !== 'applied')) throw new Error('Este arquivo já está na fila. Escolha outro nome.');
-  const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'asset-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-  const operation: OfflineSaveOperation = {
-    id, type: 'asset', url: '/api/asset', targetUrl: '/api/asset?path=' + encodeURIComponent(path),
-    path, baseSha: null, body: { content: await fileBase64(file), name: file.name, mime: file.type, size: file.size },
-    base: {}, state: 'pending', createdAt: Date.now(), updatedAt: Date.now(),
-  };
-  await writeRecord('operations', operation);
-  offlineSaveQueued = true;
-  pendingAssetUrls.set(path, URL.createObjectURL(file));
-  await synchronizeCloudQueueNow([operation.id]);
-  status('Arquivo enviado e sincronizado com o GitHub.', 'ok');
+async function uploadCloudAsset(path: string, file: File): Promise<void> {
+  if (!file.size || file.size > 2 * 1024 * 1024) throw new Error('Cada arquivo pode ter até 2 MB.');
+  await writeOnline([{ type: 'asset', url: '/api/asset', path, baseSha: null, body: { content: await fileBase64(file) } }]);
 }
 function cloudAssetPath(file: File): string {
   const name = safeUploadName(file.name);
@@ -2313,7 +1240,7 @@ async function uploadInlineImage(file: File) {
       const extension = original.match(/\.[^.]+$/)?.[0] ?? '';
       const name = original.replace(/\.[^.]+$/, '') + '-' + Date.now() + extension;
       const stored = new File([prepared], name, { type: prepared.type });
-      await queueCloudAsset(cloudAssetPath(stored), stored);
+      await uploadCloudAsset(cloudAssetPath(stored), stored);
       return { name, alt: name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') };
     }
     const form = new FormData(); form.append('file', prepared);
@@ -2360,7 +1287,7 @@ async function uploadAttachment(file: File) {
     if (backendMode === 'cloud') {
       const downloadName = safeUploadName(file.name);
       const uniqueName = Date.now() + '-' + downloadName;
-      await queueCloudAsset('apps/blog/public/downloads/' + uniqueName, file);
+      await uploadCloudAsset('apps/blog/public/downloads/' + uniqueName, file);
       saved = { name: uniqueName, downloadName: file.name, url: '/downloads/' + uniqueName };
     } else {
       saved = await api<{ name: string; downloadName: string; url: string }>('POST', '/api/attachment', form);
@@ -2383,11 +1310,6 @@ function resolveImageUrl(src: string) {
   if (!src || /^(?:[a-z]+:|\/\/|\/|#)/i.test(src)) return src;
   const name = src.split(/[?#]/, 1)[0].replace(/^\.\//, '');
   if (!name || name.includes('..') || name.includes('/')) return src;
-  try {
-    const pendingPath = cloudAssetPath(new File([], name));
-    const pendingUrl = pendingAssetUrls.get(pendingPath);
-    if (pendingUrl) return pendingUrl;
-  } catch { /* the current item may not have an asset folder */ }
   const q = 'name=' + encodeURIComponent(name);
   if (state.kind === 'post' && state.currentPost) return '/api/post-image?post=' + encodeURIComponent(state.currentPost.id) + '&' + q;
   if (state.kind === 'project' && state.currentProject) return '/api/project-image?project=' + encodeURIComponent(state.currentProject.id) + '&' + q;
@@ -2429,7 +1351,7 @@ async function uploadBanner(event: Event) {
       const extension = prepared.name.match(/\.[^.]+$/)?.[0] ?? '.webp';
     const name = (backendMode === 'cloud' ? 'banner-' + Date.now() : 'banner') + extension.toLowerCase();
       const folder = 'content/posts/' + state.currentPost.id;
-      await queueCloudAsset(folder + '/' + name, new File([prepared], name, { type: prepared.type }));
+      await uploadCloudAsset(folder + '/' + name, new File([prepared], name, { type: prepared.type }));
     } else {
       const form = new FormData(); form.append('file', prepared);
       await api('POST', '/api/post/' + encodeURIComponent(state.currentPost.id) + '/banner', form);
@@ -2453,7 +1375,7 @@ async function uploadProjectCover(event: Event) {
     if (backendMode === 'cloud') {
       const projectId = state.currentProject.id;
       const stored = new File([prepared], name, { type: prepared.type });
-      await queueCloudAsset('apps/blog/public/projects/' + projectId + '/' + name, stored);
+      await uploadCloudAsset('apps/blog/public/projects/' + projectId + '/' + name, stored);
       cover = '/projects/' + projectId + '/' + name;
       ($('#project-banner-preview') as HTMLImageElement).src = URL.createObjectURL(prepared);
     } else {
@@ -2480,9 +1402,9 @@ async function deleteCurrentPost() {
   if (!state.currentPost || (state.dirty && !confirmLeave())) return;
   const id = state.currentPost.id;
   if (backendMode === 'cloud') {
-    if (!window.confirm('Mover este post para a lixeira? A exclusão só será aplicada ao GitHub na próxima sincronização manual.')) return;
+    if (!window.confirm('Excluir este post do GitHub?')) return;
     try {
-      await queueCloudPostDelete(id);
+      await deletePostOnline(id);
       state.currentPost = null; state.kind = null;
       await loadCatalog(); showLibrary();
     } catch (err) { status(formatError(err), 'error'); }
@@ -2492,273 +1414,17 @@ async function deleteCurrentPost() {
   try { await api('POST', '/api/post/delete', { id }); state.currentPost = null; state.kind = null; await loadCatalog(); showLibrary(); }
   catch (err) { status(formatError(err), 'error'); }
 }
-function offlineAssetKey(input: string): string {
-  const url = new URL(input, window.location.origin);
-  url.searchParams.delete('v');
-  url.searchParams.sort();
-  return url.href;
-}
-
-async function cacheOfflineAsset(input: string, optional = false): Promise<string | null> {
-  const url = new URL(input, window.location.origin);
-  if (url.origin !== window.location.origin) return null;
-  const key = offlineAssetKey(url.href);
-  const cached = await readRecord<{ key: string; blob: Blob }>('assets', key);
-  if (cached?.blob) return key;
-
-  try {
-    const response = await fetch(url.href, { cache: 'no-store' });
-    if (!response.ok) {
-      if (optional && response.status === 404) return null;
-      throw new Error('Não foi possível baixar um recurso offline (HTTP ' + response.status + ').');
-    }
-    const blob = await response.blob();
-    if (blob.size === 0) throw new Error('Um recurso necessário veio vazio.');
-    await writeRecord('assets', {
-      key,
-      blob,
-      contentType: response.headers.get('Content-Type') || blob.type || 'application/octet-stream',
-      size: blob.size,
-      cachedAt: Date.now(),
-    });
-    return key;
-  } catch (error) {
-    if (optional) return null;
-    throw error;
-  }
-}
-
-function localMarkdownImageNames(markdown: string): { names: string[]; external: number } {
-  const names = new Set<string>();
-  let external = 0;
-  const matches = [
-    ...markdown.matchAll(/!\[[^\]]*\]\(\s*<?([^\s)>]+)>?/g),
-    ...markdown.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi),
-  ];
-  for (const match of matches) {
-    const raw = match[1]?.trim();
-    if (!raw || raw.startsWith('#') || raw.startsWith('data:') || raw.startsWith('blob:')) continue;
-    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('//') || raw.startsWith('/')) {
-      external += 1;
-      continue;
-    }
-    const withoutQuery = raw.split(/[?#]/, 1)[0];
-    const name = withoutQuery.startsWith('./') ? withoutQuery.slice(2) : withoutQuery;
-    if (!name || name.includes('/') || name.includes('..')) {
-      external += 1;
-      continue;
-    }
-    names.add(name);
-  }
-  return { names: [...names], external };
-}
-
-async function cachePostOfflineAssets(post: Post): Promise<{ keys: string[]; external: number }> {
-  const refs = localMarkdownImageNames(post.body);
-  const keys: string[] = [];
-  for (const name of refs.names) {
-    const query = new URLSearchParams({ post: post.id, name });
-    const key = await cacheOfflineAsset('/api/post-image?' + query.toString());
-    if (key) keys.push(key);
-  }
-  const bannerKey = await cacheOfflineAsset('/api/post-banner?post=' + encodeURIComponent(post.id), true);
-  if (bannerKey) keys.push(bannerKey);
-  return { keys, external: refs.external };
-}
-
-async function cacheProjectOfflineAssets(project: Project, docs: ProjectDocument[]): Promise<{ keys: string[]; external: number }> {
-  const keys: string[] = [];
-  let external = 0;
-  if (project.file.cover) {
-    const cover = project.file.cover.split(/[?#]/, 1)[0].split('/').pop() || '';
-    if (cover && !/^https?:/i.test(project.file.cover)) {
-      const query = new URLSearchParams({ project: project.id, name: cover });
-      const key = await cacheOfflineAsset('/api/project-image?' + query.toString(), true);
-      if (key) keys.push(key);
-    } else {
-      external += 1;
-    }
-  }
-
-  const projectRefs = localMarkdownImageNames(project.body);
-  external += projectRefs.external;
-  for (const name of projectRefs.names) {
-    const query = new URLSearchParams({ project: project.id, name });
-    const key = await cacheOfflineAsset('/api/project-image?' + query.toString());
-    if (key) keys.push(key);
-  }
-
-  for (const doc of docs) {
-    // Encrypted bodies intentionally remain encrypted in IndexedDB; their
-    // image references cannot be inspected until the user unlocks the text.
-    if (doc.body.startsWith('MOLINAS_ENC_V1:')) continue;
-    const refs = localMarkdownImageNames(doc.body);
-    external += refs.external;
-    for (const name of refs.names) {
-      const query = new URLSearchParams({
-        project: doc.projectId,
-        kind: doc.kind,
-        id: doc.id,
-        name,
-      });
-      const key = await cacheOfflineAsset('/api/project-document/image-file?' + query.toString());
-      if (key) keys.push(key);
-    }
-  }
-  return { keys, external };
-}
-
-interface OfflineLibrarySelection {
-  key: string;
-  type: 'post' | 'project';
-  id: string;
-  title: string;
-  resourceUrls: string[];
-  assetKeys: string[];
-  documentCount: number;
-  cachedAt: number;
-}
-
-async function savePostTextOffline(id: string): Promise<void> {
-  const url = '/api/post/' + encodeURIComponent(id);
-  const post = await api<Post>('GET', url);
-  const resourceUrls = [url];
-  const assets = await cachePostOfflineAssets(post);
-  await writeRecord('catalog', {
-    key: 'selection:post:' + id,
-    type: 'post',
-    id,
-    title: post.file.title,
-    resourceUrls,
-    assetKeys: assets.keys,
-    documentCount: 1,
-    cachedAt: Date.now(),
-  } satisfies OfflineLibrarySelection);
-  status('Texto do post e ' + assets.keys.length + ' recurso(s) visual(is) salvos neste dispositivo.' + (assets.external ? ' ' + assets.external + ' recurso(s) externo(s) continuam exigindo rede.' : ''), 'ok');
-}
-
-async function saveProjectTextsOffline(id: string): Promise<void> {
-  const projectUrl = '/api/project/' + encodeURIComponent(id);
-  const project = await api<Project>('GET', projectUrl);
-  const resourceUrls = [projectUrl];
-  const docs = project.documents ?? [];
-  const downloadedDocs: ProjectDocument[] = [];
-
-  for (const item of docs) {
-    const query = new URLSearchParams({ project: id, kind: item.kind, id: item.id });
-    const url = '/api/project-document?' + query.toString();
-    downloadedDocs.push(await api<ProjectDocument>('GET', url));
-    resourceUrls.push(url);
-  }
-  const assets = await cacheProjectOfflineAssets(project, downloadedDocs);
-
-  await writeRecord('catalog', {
-    key: 'selection:project:' + id,
-    type: 'project',
-    id,
-    title: project.file.title,
-    resourceUrls,
-    assetKeys: assets.keys,
-    documentCount: docs.length + 1,
-    cachedAt: Date.now(),
-  } satisfies OfflineLibrarySelection);
-  status(
-    'Textos do projeto e ' + assets.keys.length + ' recurso(s) visual(is) salvos neste dispositivo.' + (assets.external ? ' ' + assets.external + ' recurso(s) externo(s) continuam exigindo rede.' : ''),
-    'ok',
-  );
-}
-
-async function removeOfflineLibrarySelection(type: 'post' | 'project', id: string): Promise<void> {
-  const selectionKey = 'selection:' + type + ':' + id;
-  const selection = await readRecord<OfflineLibrarySelection>('catalog', selectionKey);
-  if (!selection) {
-    status('Este conteúdo não tem seleção offline registrada.', 'warn');
-    return;
-  }
-  const pending = await listRecords<OfflineSaveOperation>('operations');
-  const blocked = pending.some((operation) => selection.resourceUrls.includes(operation.targetUrl));
-  if (blocked) {
-    status('Há alterações locais pendentes neste conteúdo. Sincronize ou resolva os conflitos antes de remover a cópia offline.', 'error');
-    return;
-  }
-  if (!window.confirm('Remover os textos armazenados deste conteúdo? O conteúdo remoto no GitHub não será alterado.')) return;
-
-  for (const url of selection.resourceUrls) {
-    const store = apiCacheStore(url);
-    if (store) await removeRecord(store, 'api:' + url);
-  }
-  for (const assetKey of selection.assetKeys ?? []) await removeRecord('assets', assetKey);
-  await removeRecord('catalog', selectionKey);
-  status('Cópia de texto offline removida. O conteúdo remoto foi preservado.', 'ok');
-}
-
-function formatStorageBytes(value: number | undefined): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 'indisponível';
-  if (value < 1024) return value + ' B';
-  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
-  if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' MB';
-  return (value / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
-}
-
-async function refreshOfflineStorageInfo(): Promise<void> {
-  const usage = $('#offline-storage-usage');
-  const persistence = $('#offline-storage-persistence');
-  const selections = $('#offline-storage-selections');
-  if (!usage || !persistence || !selections) return;
-
-  try {
-    const estimate = await getStorageEstimate();
-    usage.textContent = estimate
-      ? formatStorageBytes(estimate.usage) + ' usados de ' + formatStorageBytes(estimate.quota)
-      : 'Estimativa de armazenamento não suportada neste navegador.';
-  } catch {
-    usage.textContent = 'Não foi possível consultar o espaço utilizado.';
-  }
-
-  try {
-    const stored = await navigator.storage?.persisted?.();
-    persistence.textContent = stored === true
-      ? 'Armazenamento persistente concedido.'
-      : stored === false
-        ? 'Armazenamento persistente ainda não concedido.'
-        : 'Status de persistência não disponível.';
-  } catch {
-    persistence.textContent = 'Não foi possível consultar a persistência.';
-  }
-
-  try {
-    const records = await listRecords<OfflineLibrarySelection>('catalog');
-    const selected = records.filter((record) => record.key.startsWith('selection:'));
-    selections.textContent = selected.length
-      ? selected.map((item) => item.title + ' (' + item.documentCount + ' texto(s))').join(' · ')
-      : 'Nenhum conteúdo selecionado para uso offline.';
-  } catch {
-    selections.textContent = 'Não foi possível listar a biblioteca offline.';
-  }
-}
-
-async function requestOfflineStoragePersistence(): Promise<void> {
-  const result = await requestPersistentStorage();
-  const target = $('#offline-storage-persistence');
-  if (target) {
-    target.textContent = result
-      ? 'Armazenamento persistente concedido pelo navegador.'
-      : 'O navegador não concedeu armazenamento persistente. Evite limpar os dados do site.';
-  }
-  await refreshOfflineStorageInfo();
-}
-
 function showPostMenu(id: string) {
   const actions: Array<{ label: string; danger?: boolean; run: () => void | Promise<void> }> = [
     { label: 'Abrir no editor', run: async () => { if (confirmLeave()) await openPost(id); } },
   ];
   if (backendMode === 'cloud') {
     actions.push({
-      label: 'Mover para a lixeira',
+      label: 'Excluir',
       danger: true,
       run: async () => {
-        if (!window.confirm('Mover este post para a lixeira e sincronizar a exclusão com o GitHub?')) return;
-        await queueCloudPostDelete(id);
+        if (!window.confirm('Excluir este post do GitHub?')) return;
+        await deletePostOnline(id);
         await loadCatalog();
         renderLibraryResults();
       },
@@ -2782,11 +1448,11 @@ function showProjectMenu(id: string) {
   );
   if (backendMode === 'cloud') {
     actions.push({
-      label: 'Mover projeto para a lixeira',
+      label: 'Excluir projeto',
       danger: true,
       run: async () => {
-        if (!window.confirm('Mover este projeto e seus documentos Markdown para a lixeira e sincronizar a exclusão com o GitHub? Imagens e anexos serão mantidos no repositório.')) return;
-        await queueCloudProjectDelete(id);
+        if (!window.confirm('Excluir este projeto e seus documentos do GitHub? Imagens e anexos serão mantidos.')) return;
+        await deleteProjectOnline(id);
         await loadCatalog();
         renderLibraryResults();
       },
@@ -2817,76 +1483,9 @@ async function loadGitStatus(quiet = false) {
     else if (!state.dirty) status(message, 'error');
   }
 }
-async function refreshCloudOfflineSelections(): Promise<void> {
-  const report = (message: string, mode: 'ok' | 'warn' | 'error' = 'ok') => {
-    const target = $('#settings-status');
-    if (target) target.textContent = message;
-    status(message, mode);
-  };
-  if (!navigator.onLine) {
-    report('Sem conexão. As cópias locais foram mantidas.', 'warn');
-    return;
-  }
-
-  const selections = (await listRecords<OfflineLibrarySelection>('catalog'))
-    .filter((selection) => selection.key.startsWith('selection:'));
-  const operations = await listRecords<OfflineSaveOperation>('operations');
-  const pendingTargets = new Set(
-    operations.filter((operation) => operation.state !== 'applied').map((operation) => operation.targetUrl),
-  );
-  let refreshed = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  try {
-    await api('GET', '/api/posts');
-    await api('GET', '/api/projects');
-  } catch (error) {
-    report('Não foi possível atualizar o catálogo remoto: ' + formatError(error), 'error');
-    return;
-  }
-
-  for (const selection of selections) {
-    for (const url of selection.resourceUrls) {
-      if (pendingTargets.has(url)) { skipped += 1; continue; }
-      try {
-        const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        const value = await response.json();
-        const store = apiCacheStore(url);
-        if (store) await writeRecord(store, { key: 'api:' + url, value, cachedAt: Date.now() });
-        refreshed += 1;
-      } catch {
-        // Preserve the previous cached version if remote fetch fails or the file was deleted.
-        failed += 1;
-      }
-    }
-
-    for (const assetUrl of selection.assetKeys ?? []) {
-      try {
-        const response = await fetch(assetUrl, { cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        refreshed += 1;
-      } catch {
-        failed += 1;
-      }
-    }
-  }
-
-  await refreshOfflineStorageInfo();
-  await loadCatalog();
-  if ($('#library-results')) renderLibraryResults();
-  report(
-    'Atualização concluída: ' + refreshed + ' recurso(s) recebido(s)' +
-    (skipped ? ', ' + skipped + ' mantido(s) por alterações locais pendentes' : '') +
-    (failed ? ', ' + failed + ' cópia(s) anterior(es) preservada(s) por falha remota' : '') + '.',
-    skipped || failed ? 'warn' : 'ok',
-  );
-}
-
 function showSettings() {
   const root = $('#dialog-root')!;
-  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><p>' + (backendMode === 'cloud' ? 'Writer conectado ao GitHub. A biblioteca exige conexão e cada alteração é enviada automaticamente.' : 'Estas ações operam no repositório local configurado para o Writer.') + '</p><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><p class="field-hint">O Writer funciona online. Operações antigas que já estavam neste dispositivo foram preservadas e podem ser recuperadas manualmente; novas alterações são sincronizadas automaticamente.</p><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="sync-offline">Recuperar operações anteriores</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><div id="offline-conflicts"></div><section class="offline-storage-panel"><h3>Lixeira</h3><p>Novas exclusões são sincronizadas imediatamente. Itens sincronizados ficam recuperáveis por 30 dias; exclusões antigas ainda pendentes podem exigir recuperação manual.</p><div id="offline-trash-items"></div></section><p id="settings-status" role="status"></p></section></div>';
+  root.innerHTML = '<div class="dialog-backdrop"><section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">Configurações do Writer</h2><button id="close-settings" class="icon-button" aria-label="Fechar">×</button></div><label>Paleta da interface<select id="settings-palette"><option value="site">Verde-petróleo</option><option value="paper">Papel claro</option><option value="mono">Preto e branco</option><option value="graphite">Cinza escuro</option></select></label><label>Diretório do repositório<input id="workspace-path" placeholder="Deixe vazio para abrir o seletor de pasta"></label><div class="settings-actions"><button class="button" id="set-workspace">Selecionar workspace</button><button class="button" id="git-pull">Atualizar do Git</button><button class="button" id="git-push">Enviar commits</button></div><p id="settings-status" role="status"></p></section></div>';
   $('#close-settings')!.addEventListener('click', () => root.replaceChildren());
   if (backendMode === 'cloud') {
     $('#workspace-path')?.closest('label')?.remove();
@@ -2910,9 +1509,6 @@ function showSettings() {
     if (settingsStatus) settingsStatus.textContent = message;
     else status(message, 'error');
   });
-  $('#sync-offline')!.addEventListener('click', () => void synchronizeOfflineChanges());
-  void renderOfflineConflicts();
-  void renderOfflineTrash();
   if (backendMode === 'local') {
   $('#set-workspace')!.addEventListener('click', async () => {
     const path = ($('#workspace-path') as HTMLInputElement).value.trim();
@@ -2941,9 +1537,7 @@ function showSettings() {
   });
   }
   if (backendMode === 'cloud') {
-    const pullButton = $('#git-pull');
-    if (pullButton) pullButton.textContent = 'Atualizar cópias offline';
-    $('#git-pull')!.addEventListener('click', () => void refreshCloudOfflineSelections());
+    $('#git-pull')?.remove();
   } else {
     $('#git-pull')!.addEventListener('click', async () => {
       if (state.dirty && !(await saveCurrent())) return;
@@ -2970,31 +1564,15 @@ async function loadBackendMode(): Promise<void> {
     backendMode = settings.mode === 'cloud' ? 'cloud' : 'local';
     storageSet('writer-v2-backend-mode', backendMode);
   } catch {
-    // A cached offline session can still open the app; failed writes queue locally.
+    status('Sem conexão com o Writer. Reconecte-se para acessar o conteúdo.', 'warn');
   }
 }
 
-async function hydratePendingAssetUrls(): Promise<void> {
-  const operations = await listRecords<OfflineSaveOperation>('operations').catch(() => []);
-  for (const operation of operations) {
-    if (operation.type !== 'asset' || typeof operation.body.content !== 'string' || pendingAssetUrls.has(operation.path)) continue;
-    try {
-      const binary = atob(operation.body.content);
-      const bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-      const mime = typeof operation.body.mime === 'string' ? operation.body.mime : 'application/octet-stream';
-      pendingAssetUrls.set(operation.path, URL.createObjectURL(new Blob([bytes], { type: mime })));
-    } catch {
-      // A damaged local asset remains in the queue and will be reported on sync.
-    }
-  }
-}
 function showLibrary() {
   state.editor = null; state.currentPost = null; state.currentProject = null; state.currentDoc = null; state.documentKey = null; state.projectKey = null; state.projectKeyId = null; state.kind = null; state.preview = false; state.focus = false;
   document.documentElement.classList.remove('writer-focus');
   void (async () => {
     await loadBackendMode();
-    await hydratePendingAssetUrls();
     await loadCatalog();
     renderLibrary();
     status(backendMode === 'cloud' ? 'Biblioteca conectada ao GitHub' : 'Biblioteca atualizada');
