@@ -794,7 +794,7 @@ export function normalizeIncomingCloudOperation(operation: Record<string, unknow
   return null;
 }
 
-app.post('/api/sync', async (c) => {
+app.post('/api/write', async (c) => {
   try {
     const contentLength = Number(c.req.header('content-length') ?? 0);
     if (Number.isFinite(contentLength) && contentLength > 4 * 1024 * 1024) {
@@ -946,11 +946,11 @@ app.post('/api/sync', async (c) => {
 });
 
 app.post('/api/git/commit', (c) => c.json({
-  error: 'No modo cloud, o commit acontece exclusivamente em /api/sync após a comparação das versões remotas.',
+  error: 'No modo cloud, o commit acontece exclusivamente em /api/write após a comparação das versões remotas.',
 }, 409));
 
 app.post('/api/git/push', (c) => c.json({
-  error: 'No modo cloud, o envio acontece exclusivamente em /api/sync após a comparação das versões remotas.',
+  error: 'No modo cloud, o envio acontece exclusivamente em /api/write após a comparação das versões remotas.',
 }, 409));
 
 app.post('/api/workspace', (c) => c.json({ error: 'O workspace local não pode ser alterado no modo cloud.' }, 403));
