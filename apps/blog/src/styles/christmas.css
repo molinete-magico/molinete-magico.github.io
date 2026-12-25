@@ -35,3 +35,5 @@
 @media (prefers-reduced-motion: reduce) {
   .winter-snow { display: none; }
 }
+
+html:not(.christmas) .winter-snow { display: none; }
