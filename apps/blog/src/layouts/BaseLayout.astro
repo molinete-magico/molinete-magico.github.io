@@ -47,6 +47,25 @@ const ogImageUrl = ogImage ?? new URL(withBase('/og.png'), origin).toString();
     <meta name="description" content={description} />
     <meta name="generator" content={Astro.generator} />
 
+    <!-- Natal: 15/12 a 15/01, inclusive, no fuso de Brasília. -->
+    <script is:inline>
+      (function () {
+        const date = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'America/Sao_Paulo', month: 'numeric', day: 'numeric'
+        });
+        function updateChristmas() {
+          const parts = date.formatToParts(new Date());
+          const month = Number(parts.find(p => p.type === 'month').value);
+          const day = Number(parts.find(p => p.type === 'day').value);
+          document.documentElement.classList.toggle('christmas',
+            (month === 12 && day >= 15) || (month === 1 && day <= 15));
+        }
+        updateChristmas();
+        setInterval(updateChristmas, 60000);
+        document.addEventListener('visibilitychange', updateChristmas);
+      })();
+    </script>
+
     <!-- Previne flash do tema errado: executa antes do primeiro paint -->
     <script is:inline>
       // Definimos o tema o mais cedo possível, antes do CSS render,
