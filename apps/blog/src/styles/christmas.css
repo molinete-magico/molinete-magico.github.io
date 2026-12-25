@@ -25,7 +25,7 @@
 .christmas .hero-photo { position: relative; }
 .christmas .hero-photo::after {
   content: ""; position: absolute; pointer-events: none;
-  top: -20%; right: 1%; width: 53%; aspect-ratio: 864 / 615;
+  top: -31%; right: 23%; width: 53%; aspect-ratio: 864 / 615;
   background: url('../assets/christmas-hat.webp') center / contain no-repeat;
   transform: scaleX(-1) rotate(8deg);
 }
