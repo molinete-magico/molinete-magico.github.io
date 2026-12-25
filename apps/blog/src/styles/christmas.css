@@ -25,9 +25,9 @@
 .christmas .hero-photo { position: relative; }
 .christmas .hero-photo::after {
   content: ""; position: absolute; pointer-events: none;
-  top: -12%; right: 4%; width: 45%; aspect-ratio: 1.5;
-  background: url('../assets/christmas-hat.svg') center / contain no-repeat;
-  transform: rotate(12deg);
+  top: -20%; right: 1%; width: 53%; aspect-ratio: 864 / 615;
+  background: url('../assets/christmas-hat.webp') center / contain no-repeat;
+  transform: rotate(8deg);
 }
 @media (max-width: 700px) {
   .winter-snow { mask-image: linear-gradient(to right, #000, transparent 7%, transparent 93%, #000); }
