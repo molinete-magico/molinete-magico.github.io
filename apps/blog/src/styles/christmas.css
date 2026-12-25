@@ -1,0 +1,39 @@
+/* Natal: decoração discreta, sem alterar a paleta ou o fluxo do conteúdo. */
+.winter-snow {
+  position: fixed; inset: 0; z-index: 2; overflow: hidden;
+  pointer-events: none; user-select: none;
+  /* Centro transparente: flocos apenas nas margens da leitura. */
+  mask-image: linear-gradient(to right, #000 0%, #000 7%, transparent 17%, transparent 83%, #000 93%, #000 100%);
+}
+.winter-snow span {
+  position: absolute; top: -2rem; left: var(--x);
+  font: var(--size)/1 var(--font-mono); color: #d4e4ec;
+  opacity: var(--opacity); animation: winter-fall var(--duration) var(--delay) linear infinite;
+}
+@keyframes winter-fall {
+  from { transform: translate3d(0,-2rem,0); }
+  to { transform: translate3d(12px,calc(100vh + 4rem),0); }
+}
+/* Pequena cobertura de neve nas bordas dos blocos. */
+.christmas .widget, .christmas .entry { position: relative; }
+.christmas .widget::after, .christmas .entry::after {
+  content: ""; position: absolute; pointer-events: none;
+  top: -2px; left: 0; right: 0; height: 5px;
+  background: #c7d7df; opacity: .68;
+  clip-path: polygon(0 25%, 6% 15%, 12% 40%, 19% 0, 26% 25%, 34% 15%, 43% 35%, 52% 0, 62% 25%, 72% 10%, 80% 35%, 89% 0, 96% 20%, 100% 10%, 100% 60%, 87% 65%, 78% 48%, 65% 85%, 55% 60%, 43% 80%, 32% 55%, 21% 90%, 10% 60%, 0 80%);
+}
+.christmas .hero-photo { position: relative; }
+.christmas .hero-photo::after {
+  content: ""; position: absolute; pointer-events: none;
+  top: -12%; right: 4%; width: 45%; aspect-ratio: 1.5;
+  background: url('../assets/christmas-hat.svg') center / contain no-repeat;
+  transform: rotate(12deg);
+}
+@media (max-width: 700px) {
+  .winter-snow { mask-image: linear-gradient(to right, #000, transparent 7%, transparent 93%, #000); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .winter-snow { display: none; }
+}
+
+html:not(.christmas) .winter-snow { display: none; }
