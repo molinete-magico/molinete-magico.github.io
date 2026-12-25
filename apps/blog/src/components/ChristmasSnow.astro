@@ -1,8 +1,6 @@
 ---
 import '../styles/christmas.css';
 
-// Tema sazonal: altere para false para voltar ao visual normal.
-const enabled = true;
 const flakes = Array.from({ length: 24 }, (_, i) => ({
   glyph: ['·', '*', '✧', '❄', '·'][i % 5],
   x: (i * 37 + 7) % 100,
@@ -12,11 +10,9 @@ const flakes = Array.from({ length: 24 }, (_, i) => ({
   size: 10 + (i % 3) * 3,
 }));
 ---
-{enabled && (
-  <div class="winter-snow" aria-hidden="true">
+<div class="winter-snow" aria-hidden="true">
     {flakes.map(f => (
       <span style={`--x:${f.x}%;--duration:${f.duration}s;--delay:${f.delay}s;--opacity:${f.opacity};--size:${f.size}px`}>{f.glyph}</span>
     ))}
-  </div>
-)}
-{enabled && <script is:inline>document.documentElement.classList.add('christmas');</script>}
+</div>
+
