@@ -1,7 +1,7 @@
 ---
 title: 'Complexo Apeiron: Vestígios de Mim'
 type: rpg
-description: ''
+description: Tudo sobre o RPG presencial
 published: true
 showHomepage: true
 order: 0
