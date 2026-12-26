@@ -4,8 +4,6 @@ published: true
 order: 3
 ---
 
-> Ainda está em desenvolvimento e com muitas coisas de IA como eu tinha dito, portanto, qualquer dúvida me digam
-
 ## 1\. Regras fundamentais  
 
 
@@ -119,9 +117,11 @@ Nenhum atributo pode ultrapassar 3 durante a distribuição inicial\.
 
 ## 3\. Criação de personagem
 
-A criação de personagem estabelece suas capacidades, sua relação com a Essência e as manifestações que poderá utilizar\.
+A ficha do personagem possui duas partes complementares. A ficha de combate registra atributos, recursos e capacidades utilizadas em situações de confronto. A ficha social representa a maneira como o personagem compreende o mundo e se relaciona com outras pessoas.
 
-Siga as etapas abaixo para preencher sua ficha\.
+As duas partes utilizam atributos e rolagens diferentes. Um personagem pode ser hábil em combate sem possuir a mesma desenvoltura nas relações sociais, ou o contrário.
+
+A criação também estabelece sua relação com a Essência e as manifestações que poderá utilizar. Siga as etapas abaixo para preencher sua ficha.
 
 ### Etapa 1\. Defina seu personagem
 
@@ -259,143 +259,181 @@ Cada nível de vertente permite escolher uma vertente nova ou desenvolver uma qu
 
 Ao adquirir uma vertente pela primeira vez, o personagem recebe seus benefícios iniciais\. Ao adquirir novamente a mesma vertente, recebe os benefícios de aprimoramento\.
 
-As vertentes disponíveis são:
+As vertentes disponíveis são apresentadas abaixo. Cada uma possui uma forma própria de manifestação e oferece benefícios específicos.
+
+| Vertente | Característica central |
+| --- | --- |
+| **Determinado** | Vontade, persistência e domínio da própria Razão. |
+| **Alquimista** | Conversões e manipulação de recursos. |
+| **Cinestésico** | Manipulação de matérias. |
+| **Tanatídio** | Relação com a morte, gatilhos e sobrevivência. |
+| **Emissário** | Manifestação de uma marca. |
+| **Instinto** | Capacidades acessadas por meio de uma ativação. |
+| **Encarnado** | Manifestação de um conceito ou sentimento. |
+| **Especialista em Essência** | Desenvolvimento de habilidades ligadas à Essência. |
+
+Cada vertente possui dois momentos de desenvolvimento. A **primeira aquisição** concede suas características iniciais. Cada **aquisição adicional** concede os aprimoramentos descritos em sua seção.
+
+---
 
 #### Determinado
 
-A Razão se manifesta por meio da vontade e da persistência\.
+A Razão se manifesta por meio da vontade e da persistência.
 
-**Primeira aquisição:**
+**Na primeira aquisição**
 
-- \+2 perícias\.
-- Uma habilidade entre as opções da vertente: Rerrolar, Tentar de novo ou Abrir brechas\.
-- Resistência a dano mental \(RD mental\) 1\.
+- Recebe +2 perícias.
+- Escolhe uma habilidade entre Rerrolar, Tentar de novo ou Abrir brechas.
+- Recebe RD mental 1.
 
-**Aquisições adicionais:**
+**Em cada aquisição adicional**
 
-- Uma habilidade da vertente\.
-- \+1 de RD mental\.
+- Recebe uma habilidade da vertente.
+- Aumenta sua RD mental em 1.
 
-A RD mental reduz o dano recebido no Estado Mental\. Ela não reduz o custo de utilização das habilidades\.
+A RD mental reduz o dano sofrido no Estado Mental. Ela não reduz o custo das habilidades.
+
+---
 
 #### Alquimista
 
-O Alquimista manipula recursos e realiza conversões por meio de suas capacidades\.
+O Alquimista realiza conversões por meio de suas capacidades, manipulando os recursos disponíveis.
 
-**Primeira aquisição:**
+**Na primeira aquisição**
 
-- Acesso às trocas de PM pela tabela de conversão do Alquimista\.
-- Cada troca pode utilizar 3 EM para compensar 1 PM, até o limite de 2 PM compensados por troca\.
-- As trocas exigem uma ação completa\.
+- Recebe acesso às trocas de PM, conforme a tabela de conversão do Alquimista.
+- Em cada troca, pode utilizar 3 EM para compensar 1 PM. É possível compensar até 2 PM por troca.
+- Cada troca exige uma ação completa.
 
-**Aquisições adicionais:**
+**Em cada aquisição adicional**
 
-- \+1 no limite de PM\.
+- Aumenta o limite de PM em 1.
 
-Na segunda aquisição, as trocas passam a exigir uma ação\.
+Ao adquirir Alquimista pela segunda vez, realizar uma troca passa a exigir uma ação, em vez de uma ação completa.
 
-As conversões de EM do Alquimista não estão sujeitas ao limite de custo por utilização de uma habilidade\.
+As conversões de EM do Alquimista não estão sujeitas ao limite normal de custo por utilização de uma habilidade.
+
+---
 
 #### Cinestésico
 
-O Cinestésico manifesta sua capacidade por meio da matéria e de sua manipulação\.
+O Cinestésico manifesta suas capacidades por meio da matéria e de sua manipulação.
 
-**Primeira aquisição:**
+**Na primeira aquisição**
 
-- Matérias disponíveis em quantidade igual a Mente dividida por 1,5, arredondada para baixo, com mínimo de 1\.
-- Duas habilidades da vertente\.
+- Recebe matérias em quantidade igual a Mente dividida por 1,5, arredondada para baixo. O mínimo é 1 matéria.
+- Recebe duas habilidades da vertente.
 
-**Aquisições adicionais:**
+**Em cada aquisição adicional**
 
-- \+1 matéria ou \+2 habilidades\.
+Escolhe uma das opções:
+
+- Receber +1 matéria.
+- Receber +2 habilidades da vertente.
+
+---
 
 #### Tanatídio
 
-O Tanatídio possui uma relação particular com a morte, a sobrevivência e o próprio limite corporal\.
+O Tanatídio possui uma relação particular com a morte, a sobrevivência e os limites do próprio corpo.
 
-**Primeira aquisição:**
+**Na primeira aquisição**
 
-- Um gatilho relacionado à morte\.
-- Um quinto do EM máximo convertido em Vida\.
-- Uma habilidade da vertente\.
-- O sangue do personagem recupera 1d10 de Vida\.
+- Define um gatilho relacionado à morte.
+- Converte um quinto de seu EM máximo em Vida.
+- Recebe uma habilidade da vertente.
+- Seu sangue recupera 1d10 de Vida.
 
-Quando um inimigo ativa o gatilho por meio de um ataque, recebe um turno adicional imediatamente depois\.
+Quando um inimigo ativa o gatilho por meio de um ataque, esse inimigo recebe um turno adicional imediatamente depois.
 
-**Aquisições adicionais:**
+**Em cada aquisição adicional**
 
-- Uma habilidade da vertente\.
-- Mais um quinto do EM máximo convertido em Vida\.
+- Recebe uma habilidade da vertente.
+- Converte mais um quinto de seu EM máximo em Vida.
 
-Habilidades de Tanatídio podem ser pagas com Vida, pelo dobro do custo normal em EM\.
+As habilidades de Tanatídio podem ser pagas com Vida. Nesse caso, o custo em Vida é o dobro do custo normal em EM.
+
+---
 
 #### Emissário
 
-O Emissário manifesta uma marca associada à sua condição\.
+O Emissário manifesta uma marca associada à sua condição.
 
-**Primeira aquisição:**
+**Na primeira aquisição**
 
-- Uma marca pronta ou criada em conjunto com o mestre\.
+Escolhe uma marca pronta ou cria uma em conjunto com o mestre.
 
-**Aquisições adicionais:**
+**Em cada aquisição adicional**
 
-- Uma habilidade de marca\.
-- Alternativamente, duas habilidades de marca podem ser trocadas por outra marca disponível\.
+Escolhe uma das opções:
 
-As marcas disponíveis são:
+- Receber uma habilidade de marca.
+- Trocar duas habilidades de marca por outra marca à sua escolha.
 
-| Marca | Benefícios |
-| --- | --- |
-| **Alpha** | Um nível adicional de Físico e um de Mental; perícia Liderança\. |
-| **Beta** | Um nível adicional de Físico; \+1 Vigor, \+1 Compostura; perícia Fortitude\. |
-| **Delta** | Um nível adicional de Mental; \+1 Mente, \+1 Intelecto; duas perícias\. |
-| **Gamma** | \+1 Controle; \+3 EM por nível geral\. |
-| **Omega** | Um nível adicional de Físico; \+2 em testes de combate quando agir sozinho; \+1 Persona\. |
+**Marcas disponíveis**
 
-Os níveis concedidos pelas marcas acrescentam apenas Vida e EM\. Eles não concedem poderes nem habilidades adicionais de progressão\.
+**Alpha.** Recebe um nível adicional de Físico e um nível adicional de Mental, além da perícia Liderança.
+
+**Beta.** Recebe um nível adicional de Físico, +1 Vigor, +1 Compostura e a perícia Fortitude.
+
+**Delta.** Recebe um nível adicional de Mental, +1 Mente, +1 Intelecto e duas perícias.
+
+**Gamma.** Recebe +1 Controle e +3 EM por nível geral.
+
+**Omega.** Recebe um nível adicional de Físico, +2 em testes de combate quando agir sozinho e +1 Persona.
+
+Os níveis adicionais concedidos pelas marcas acrescentam apenas Vida e EM. Eles não concedem poderes nem habilidades de progressão.
+
+---
 
 #### Instinto
 
-O Instinto permite acessar manifestações que ultrapassam a capacidade habitual do personagem\.
+O Instinto permite acessar capacidades que permanecem disponíveis enquanto estiver ativo.
 
-**Primeira aquisição:**
+**Na primeira aquisição**
 
-- Ativação por 8 EM\.
-- Uma habilidade passiva\.
-- \+1 em um atributo enquanto estiver ativo\.
+- Pode ser ativado pelo custo de 8 EM.
+- Recebe uma habilidade passiva.
+- Recebe +1 em um atributo enquanto o Instinto estiver ativo.
 
-**Aquisições adicionais:**
+**Em cada aquisição adicional**
 
-- Uma habilidade passiva ou \+1 em um atributo\.
+Escolhe uma das opções:
 
-A ativação do Instinto não está sujeita ao limite normal de custo por utilização\.
+- Receber uma habilidade passiva.
+- Receber +1 em um atributo enquanto o Instinto estiver ativo.
+
+A ativação do Instinto não está sujeita ao limite normal de custo por utilização.
+
+---
 
 #### Encarnado
 
-O Encarnado manifesta as propriedades de um conceito, sentimento ou característica\.
+O Encarnado manifesta as propriedades de um conceito, sentimento ou característica escolhida para sua vertente.
 
-**Primeira aquisição:**
+**Na primeira aquisição**
 
-- Duas habilidades ativas\.
-- Uma habilidade passiva relacionada ao conceito escolhido\.
+- Recebe duas habilidades ativas.
+- Recebe uma habilidade passiva relacionada ao conceito escolhido.
 
-**Aquisições adicionais:**
+**Em cada aquisição adicional**
 
-- Uma habilidade da vertente\.
+- Recebe uma habilidade da vertente.
+
+---
 
 #### Especialista em Essência
 
-O Especialista desenvolve domínio sobre manifestações da Essência\.
+O Especialista desenvolve domínio sobre manifestações da Essência.
 
-**Primeira aquisição:**
+**Na primeira aquisição**
 
-- Três habilidades da vertente\.
-- Nenhuma habilidade passiva\.
+- Recebe três habilidades da vertente.
+- Não recebe habilidades passivas.
 
-**Aquisições adicionais:**
+**Em cada aquisição adicional**
 
-- Uma habilidade da vertente\.
-
+- Recebe uma habilidade da vertente.
 ---
 
 ## 4\. Vida e Estado Mental
