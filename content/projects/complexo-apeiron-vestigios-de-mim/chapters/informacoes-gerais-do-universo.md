@@ -24,15 +24,31 @@ A cidade segue um sistema monárquico, tendo seu novo rei Azatoth coroado em 27/
 
 ## Locais famoso/pertinentes
 
+> 
+> 
 > vou fazer depois, são 1:50 da manhã
+> 
+> 
 
 ## Grandes personalidades de Berquélia
 
+> 
+> 
 > Sei nem se vai estar nas infos mesmo isso, mas é pra me lembrar amn
+> 
+> 
 
 # Raças
 
-> Demihumano e Humano \( não tem anjo pros antigos jogadores de cineses :\( \)
+Nesse mundo existem apenas duas raças: os humanos comuns \(não preciso descrever, né plmrrds\) e os Demi\-Humanos\.
+
+Os Demi\-Humanos são pessoas que possuem características animalescas\. Alguns apresentam uma aparência quase completamente tomada por pelos e outras características físicas de animais, podendo até mesmo herdar algumas de suas habilidades\. Esses são conhecidos como **Demi\-Humanos Puros**\. Outros, por outro lado, possuem uma aparência praticamente humana, apresentando apenas pequenas características animalescas\. Esses são os **Demi\-Humanos Impuros**\.
+
+De modo geral, os Demi\-Humanos sofrem bastante preconceito ao redor do mundo\. Essa discriminação, porém, é ainda mais intensa contra os Impuros, que acabam sendo tratados como inferiores e marginalizados pela sociedade\.
+
+Em Berquélia, essa desigualdade é bastante evidente: cerca de 58% da população periférica é composta por Demi\-Humanos Impuros\.
+
+Como forma de representar e valorizar essa diversidade, existe a **Marcha dos Demi\-Humanos**, um evento anual organizado pelo próprio Azatoth com seus amigos de escola quando tinha apenas 15 anos, que acontece em Berquélia e reúne pessoas para dar visibilidade à causa e combater o preconceito contra essa população\.
 
 # Vertentes de poder
 
