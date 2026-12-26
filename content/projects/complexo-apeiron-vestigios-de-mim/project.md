@@ -2,7 +2,7 @@
 title: 'Complexo Apeiron: Vestígios de Mim'
 type: rpg
 description: ''
-published: false
+published: true
 showHomepage: true
 order: 0
 ---
