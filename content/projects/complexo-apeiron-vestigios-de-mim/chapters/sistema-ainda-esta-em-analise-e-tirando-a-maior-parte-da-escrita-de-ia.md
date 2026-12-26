@@ -6,10 +6,10 @@ order: 3
 
 > Ainda está em desenvolvimento e com muitas coisas de IA como eu tinha dito, portanto, qualquer dúvida me digam
 
-# 1\. Regras fundamentais  
+## 1\. Regras fundamentais  
 
 
-## Rolagens
+### Rolagens
 
 As ações são resolvidas com um dado de vinte faces, chamado 1d20\.
 
@@ -23,17 +23,17 @@ Nos testes que envolvem uma perícia, o personagem recebe \+2 caso seja treinado
 
 Os ataques seguem uma regra própria e não recebem bônus de perícia\.
 
-### Atributos iguais a zero
+#### Atributos iguais a zero
 
 Um atributo com valor 0 é considerado −1 nas rolagens\.
 
-### Modificadores
+#### Modificadores
 
 Bônus circunstanciais podem ser somados até \+2\. Penalidades podem ser acumuladas até −2\.
 
 Modificadores aplicáveis à mesma rolagem são considerados em conjunto, respeitando esses limites\.
 
-### Rolagens sociais
+#### Rolagens sociais
 
 As interações sociais utilizam uma rolagem própria:
 
@@ -51,7 +51,7 @@ Não existe uma DT para essas rolagens. O resultado dos dados determina diretame
 
 A situação da cena também influencia as interações. Conforme as adversidades e os acontecimentos da história, o mestre pode estabelecer que uma cena comece em uma condição favorável ou desfavorável, representada por resultados fortes ou fracos.
 
-## Perícias
+### Perícias
 
 As perícias representam conhecimentos e treinamentos adquiridos pelo personagem. Cada personagem escolhe **5 + Mente perícias** durante a criação da ficha. Pontos de Mente recebidos apenas de equipamentos não aumentam essa quantidade.
 
@@ -96,7 +96,7 @@ Luta e Pontaria não aumentam o dano nem a chance de acerto dos ataques. Elas po
 
 ---
 
-# 2\. Atributos
+## 2\. Atributos
 
 Os atributos representam as capacidades fundamentais de um personagem\. Existem seis atributos utilizados no desenvolvimento e no combate\.
 
@@ -117,13 +117,13 @@ Nenhum atributo pode ultrapassar 3 durante a distribuição inicial\.
 
 ---
 
-# 3\. Criação de personagem
+## 3\. Criação de personagem
 
 A criação de personagem estabelece suas capacidades, sua relação com a Essência e as manifestações que poderá utilizar\.
 
 Siga as etapas abaixo para preencher sua ficha\.
 
-## Etapa 1\. Defina seu personagem
+### Etapa 1\. Defina seu personagem
 
 Escolha um nome, uma aparência e uma ideia geral para o personagem\.
 
@@ -131,7 +131,7 @@ Considere também sua relação com as próprias lembranças\. A história pesso
 
 Um personagem pode conhecer perfeitamente os próprios movimentos e habilidades sem compreender como os aprendeu\.
 
-## Etapa 2\. Distribua os atributos
+### Etapa 2\. Distribua os atributos
 
 Todos os seis atributos começam em 1\.
 
@@ -154,13 +154,13 @@ Um atributo com valor 0 representa uma deficiência naquela capacidade e aplica 
 
 Nesse exemplo, o personagem investiu em reflexos e capacidade defensiva, mantendo valores mais modestos nos outros atributos\.
 
-## Etapa 3\. Escolha suas perícias
+### Etapa 3\. Escolha suas perícias
 
 O personagem começa treinado em **5 + Mente perícias**. Com Mente 2, por exemplo, poderá escolher 7 perícias. Pontos de Mente obtidos apenas por equipamentos não aumentam essa quantidade.
 
 A mesma lista de perícias pode ser utilizada em testes de combate e em interações sociais. O bônus depende do tipo de rolagem: +2 em testes de combate que envolvam a perícia e +1 em rolagens sociais pertinentes.
 
-## Etapa 4\. Monte sua ficha social
+### Etapa 4\. Monte sua ficha social
 
 A ficha social registra as capacidades do personagem nas relações com outras pessoas e com o mundo. Ela é independente dos atributos de combate. Ter Mente elevada, por exemplo, não significa necessariamente possuir Intelecto elevado.
 
@@ -176,7 +176,7 @@ Todos os cinco atributos sociais começam em 1. Distribua mais 4 pontos entre el
 
 Esses atributos são utilizados nas rolagens sociais. Escolha o atributo que melhor corresponde à abordagem adotada pelo personagem na situação.
 
-## Etapa 5\. Escolha seu Escopo
+### Etapa 5\. Escolha seu Escopo
 
 O Escopo representa a maneira como o personagem desenvolve suas capacidades\.
 
@@ -194,7 +194,7 @@ O **Escopo 2** concentra seu desenvolvimento nas vertentes e concede \+1 em toda
 
 O bônus do Escopo 2 é aplicado às rolagens de combate do personagem, incluindo ataques, iniciativa, esquivas e testes de resistência realizados durante o combate\. Ele não altera a Defesa passiva, o dano ou os testes fora de combate\.
 
-## Etapa 6\. Distribua seus níveis gerais
+### Etapa 6\. Distribua seus níveis gerais
 
 Os níveis gerais são divididos entre duas categorias:
 
@@ -209,7 +209,7 @@ No Escopo 2, distribua 3 níveis\.
 
 A escolha influencia diretamente a Vida, o Estado Mental e a quantidade de poderes recebidos\.
 
-### Progressão física
+#### Progressão física
 
 Cada nível Físico concede:
 
@@ -222,7 +222,7 @@ Nos níveis físicos pares, o personagem recebe mais 3 de Vida\.
 
 Cada nível Físico ímpar também concede um poder geral\.
 
-### Progressão mental
+#### Progressão mental
 
 Cada nível Mental concede:
 
@@ -235,7 +235,7 @@ Nos níveis mentais ímpares, o personagem recebe um poder mental ou geral\.
 
 Nos níveis mentais pares, recebe uma habilidade de vertente\.
 
-### Exemplos de distribuição
+#### Exemplos de distribuição
 
 A tabela abaixo apresenta os resultados para um personagem com Vigor 2 e Mente 2, utilizando Escopo 1\.
 
@@ -251,7 +251,7 @@ Todo personagem começa com um poder inicial\. Os demais são recebidos conforme
 
 As habilidades recebidas pela progressão mental são somadas às habilidades concedidas pelas vertentes escolhidas\.
 
-## Etapa 7\. Escolha suas vertentes
+### Etapa 7\. Escolha suas vertentes
 
 As vertentes representam as diferentes manifestações da relação entre o personagem e suas capacidades\.
 
@@ -261,7 +261,7 @@ Ao adquirir uma vertente pela primeira vez, o personagem recebe seus benefícios
 
 As vertentes disponíveis são:
 
-### Determinado
+#### Determinado
 
 A Razão se manifesta por meio da vontade e da persistência\.
 
@@ -278,7 +278,7 @@ A Razão se manifesta por meio da vontade e da persistência\.
 
 A RD mental reduz o dano recebido no Estado Mental\. Ela não reduz o custo de utilização das habilidades\.
 
-### Alquimista
+#### Alquimista
 
 O Alquimista manipula recursos e realiza conversões por meio de suas capacidades\.
 
@@ -296,7 +296,7 @@ Na segunda aquisição, as trocas passam a exigir uma ação\.
 
 As conversões de EM do Alquimista não estão sujeitas ao limite de custo por utilização de uma habilidade\.
 
-### Cinestésico
+#### Cinestésico
 
 O Cinestésico manifesta sua capacidade por meio da matéria e de sua manipulação\.
 
@@ -309,7 +309,7 @@ O Cinestésico manifesta sua capacidade por meio da matéria e de sua manipulaç
 
 - \+1 matéria ou \+2 habilidades\.
 
-### Tanatídio
+#### Tanatídio
 
 O Tanatídio possui uma relação particular com a morte, a sobrevivência e o próprio limite corporal\.
 
@@ -329,7 +329,7 @@ Quando um inimigo ativa o gatilho por meio de um ataque, recebe um turno adicion
 
 Habilidades de Tanatídio podem ser pagas com Vida, pelo dobro do custo normal em EM\.
 
-### Emissário
+#### Emissário
 
 O Emissário manifesta uma marca associada à sua condição\.
 
@@ -354,7 +354,7 @@ As marcas disponíveis são:
 
 Os níveis concedidos pelas marcas acrescentam apenas Vida e EM\. Eles não concedem poderes nem habilidades adicionais de progressão\.
 
-### Instinto
+#### Instinto
 
 O Instinto permite acessar manifestações que ultrapassam a capacidade habitual do personagem\.
 
@@ -370,7 +370,7 @@ O Instinto permite acessar manifestações que ultrapassam a capacidade habitual
 
 A ativação do Instinto não está sujeita ao limite normal de custo por utilização\.
 
-### Encarnado
+#### Encarnado
 
 O Encarnado manifesta as propriedades de um conceito, sentimento ou característica\.
 
@@ -383,7 +383,7 @@ O Encarnado manifesta as propriedades de um conceito, sentimento ou característ
 
 - Uma habilidade da vertente\.
 
-### Especialista em Essência
+#### Especialista em Essência
 
 O Especialista desenvolve domínio sobre manifestações da Essência\.
 
@@ -398,13 +398,13 @@ O Especialista desenvolve domínio sobre manifestações da Essência\.
 
 ---
 
-# 4\. Vida e Estado Mental
+## 4\. Vida e Estado Mental
 
 A Vida representa a integridade física\. Ferimentos, quedas e agressões reduzem esse recurso\.
 
 O Estado Mental \(EM\) representa a capacidade de sustentar a própria consciência e utilizar manifestações que exigem esforço mental\.
 
-### Valores iniciais
+#### Valores iniciais
 
 Todo personagem começa com:
 
@@ -416,7 +416,7 @@ Os ganhos recebidos pelos níveis Físicos e Mentais são acrescentados a esses 
 
 As marcas do Emissário também podem modificar esses recursos, conforme suas características\.
 
-### Utilização do Estado Mental
+#### Utilização do Estado Mental
 
 As habilidades ativas consomem EM ao serem utilizadas\.
 
@@ -426,7 +426,7 @@ Instinto e as conversões do Alquimista possuem regras próprias e não estão s
 
 Quando o personagem chega a 0 EM, não pode utilizar efeitos que tenham custo em EM e sofre −1 nas rolagens\.
 
-### Recuperação
+#### Recuperação
 
 **Pausa curta**
 
@@ -441,13 +441,13 @@ Uma noite de descanso no alojamento recupera completamente a Vida e o Estado Men
 
 ---
 
-# 5\. Sistema de combate
+## 5\. Sistema de combate
 
 O combate utiliza atributos, equipamentos, habilidades e posicionamento\.
 
 Cada participante possui uma ordem de ação determinada pela iniciativa\. Durante seu turno, o personagem pode realizar uma ação e um movimento\.
 
-## Iniciativa
+### Iniciativa
 
 No início do combate, todos os participantes rolam:
 
@@ -457,7 +457,7 @@ Personagens treinados em Iniciativa recebem \+2\.
 
 Em caso de empate, age primeiro quem possuir maior Destreza\. Persistindo o empate, os jogadores agem antes dos inimigos\.
 
-## Turnos
+### Turnos
 
 Durante seu turno, cada personagem possui:
 
@@ -469,7 +469,7 @@ A ação pode ser utilizada para realizar um segundo movimento\.
 
 Falar uma frase curta ou soltar um objeto não exige uma ação\.
 
-## Ataques
+### Ataques
 
 Para realizar um ataque, role:
 
@@ -481,7 +481,7 @@ Força, Precisão ou Controle são utilizados conforme a natureza do ataque\.
 
 Perícias não são adicionadas às rolagens de ataque\.
 
-## Defesa
+### Defesa
 
 A Defesa representa a capacidade de evitar ataques sem precisar realizar uma ação específica\.
 
@@ -497,7 +497,7 @@ O equipamento defensivo concede:
 | Leve | \+1 |
 | Pesado | \+2 |
 
-## Esquiva
+### Esquiva
 
 A esquiva utiliza a reação do personagem\.
 
@@ -513,7 +513,7 @@ A reação é consumida mesmo que o ataque não superasse a Defesa original\.
 
 Não é possível esquivar quando estiver surpreso, atordoado, preso ou incapacitado\.
 
-## Dano
+### Dano
 
 O dano depende da arma ou do tipo de ataque utilizado\.
 
@@ -525,7 +525,7 @@ O dano depende da arma ou do tipo de ataque utilizado\.
 
 O atributo utilizado no ataque não é somado ao dano\.
 
-### Acertos críticos
+#### Acertos críticos
 
 Um resultado natural de 20 sempre acerta\.
 
@@ -539,7 +539,7 @@ Um resultado natural de 1 não possui efeito especial\.
 
 ---
 
-# 6\. Incapacitação e recuperação
+## 6\. Incapacitação e recuperação
 
 Quando a Vida de um personagem chega a zero, ele desmaia e fica incapacitado\.
 
@@ -549,7 +549,7 @@ Se sofrer dano enquanto estiver caído, perde mais uma rodada de seu tempo de so
 
 Ao término da segunda rodada, se não tiver sido estabilizado, morre\.
 
-### Estabilização
+#### Estabilização
 
 Um personagem adjacente pode gastar sua ação para tentar estabilizar o incapacitado\.
 
@@ -561,7 +561,7 @@ Quando estabilizado sem receber cura, ele permanece desacordado até ser curado 
 
 ---
 
-# 7\. Condições e estados
+## 7\. Condições e estados
 
 As habilidades podem provocar alterações temporárias no estado de seus alvos\.
 
@@ -589,7 +589,7 @@ Cada condição possui um custo em Pontos de Criação \(PC\), utilizado na cons
 
 Confuso é uma condição aplicável somente a inimigos\.
 
-### Aplicação das condições
+#### Aplicação das condições
 
 Condições de 1 ou 2 PC são aplicadas quando o efeito alcança o alvo\.
 
@@ -599,17 +599,17 @@ Condições iguais não se acumulam\.
 
 Um personagem que sair de Atordoado fica imune a essa condição até o fim de seu turno seguinte\.
 
-### Sangramento
+#### Sangramento
 
 Para estancar um sangramento, o personagem gasta uma ação e realiza um teste de Medicina\.
 
-### Preso
+#### Preso
 
 Para escapar de uma contenção, o personagem gasta uma ação e realiza um teste de Força ou Destreza\.
 
 A dificuldade corresponde à contenção criada\. Efeitos de Essência ou magia utilizam o Controle de seu criador como referência\. Contenções de natureza física utilizam o Vigor de quem as aplicou\.
 
-### Surpreso
+#### Surpreso
 
 Um personagem surpreendido não age nem pode esquivar durante a primeira rodada do combate\.
 
@@ -617,7 +617,7 @@ Surpreso é uma condição narrativa e não pode ser adquirida durante a criaç�
 
 ---
 
-# 8\. Ataques em área
+## 8\. Ataques em área
 
 Habilidades que afetam uma região podem atingir vários alvos simultaneamente\.
 
@@ -637,7 +637,7 @@ Um resultado natural de 20 na rolagem de ataque em área provoca dano crítico\.
 
 ---
 
-# 9\. Desenvolvimento de poderes
+## 9\. Desenvolvimento de poderes
 
 As habilidades representam a manifestação individual das vertentes de cada personagem\.
 
@@ -645,7 +645,7 @@ Uma mesma vertente pode produzir capacidades completamente diferentes, de acordo
 
 O jogador define o conceito e constrói a habilidade utilizando Pontos de Criação\.
 
-## Pontos de Criação \(PC\)
+### Pontos de Criação \(PC\)
 
 PC significa **Pontos de Criação**\.
 
@@ -662,13 +662,13 @@ O custo final é calculado somando os componentes da habilidade, dividindo o tot
 
 O custo mínimo é 1 EM\.
 
-## Construindo uma habilidade
+### Construindo uma habilidade
 
-### 1\. Conceito
+#### 1\. Conceito
 
 Crie um conceito e como aquela habilidade vai funcionar via lore e que faça sentido com a sua vertente
 
-### 2\. Função
+#### 2\. Função
 
 Defina o propósito da habilidade:
 
@@ -678,7 +678,7 @@ Defina o propósito da habilidade:
 - Curar\.
 - Mover\.
 
-### 3\. Componentes
+#### 3\. Componentes
 
 Escolha os efeitos que compõem a habilidade e some seus custos em PC\.
 
@@ -705,7 +705,7 @@ O alcance de até 9 metros é gratuito\. O limite normal de área é um raio de 
 
 Habilidades que funcionam como projéteis exigem uma rolagem de ataque\. Manifestações diretas não precisam realizar uma rolagem para acertar, respeitando o alcance e as resistências de cada efeito\.
 
-### 4\. Limitações
+#### 4\. Limitações
 
 Uma habilidade pode receber limitações para reduzir seu custo em PC\.
 
@@ -721,7 +721,7 @@ Algumas possibilidades:
 - Só pode ser utilizada uma vez por cena\.
 - Cobra 1d6 de Vida de quem a utiliza\.
 
-### 5\. Custo final
+#### 5\. Custo final
 
 Some os PC dos componentes e subtraia os descontos obtidos pelas limitações\.
 
@@ -729,7 +729,7 @@ Divida o resultado por 2 e arredonde para cima\.
 
 O resultado determina o custo em EM, respeitando o limite normal de 1 a 4 EM por utilização\.
 
-### 6\. Revisão
+#### 6\. Revisão
 
 Toda habilidade criada deve ser registrada na ficha e revisada pelo mestre\.
 
@@ -737,7 +737,7 @@ Os efeitos precisam respeitar as características da vertente, o alcance e as li
 
 Não são permitidas habilidades capazes de matar instantaneamente, controlar outro jogador, apagar a ação de alguém ou funcionar com custo de 0 EM\.
 
-## Exemplos de habilidades
+### Exemplos de habilidades
 
 Os exemplos abaixo demonstram algumas possibilidades de construção\.
 
@@ -760,7 +760,7 @@ Os exemplos abaixo demonstram algumas possibilidades de construção\.
 
 ---
 
-# 10\. Poderes prontos
+## 10\. Poderes prontos
 
 Além das habilidades criadas individualmente, existem poderes que oferecem vantagens específicas\.
 
@@ -787,23 +787,23 @@ Os demais poderes disponíveis no material de origem conservam suas respectivas 
 
 ---
 
-# 11\. Razão, Essência e memória
+## 11\. Razão, Essência e memória
 
 As manifestações dos personagens possuem origens diferentes\. A distinção entre Razão e Essência influencia a maneira como suas capacidades funcionam\.
 
-### Razão
+#### Razão
 
 Determinados, Alquimistas e Cinestésicos dependem da intenção consciente\.
 
 Suas capacidades exigem que o personagem queira utilizá\-las\. Quando desmaiam, os efeitos sustentados por essas manifestações terminam\.
 
-### Essência
+#### Essência
 
 Tanatídios, Emissários, personagens de Instinto, Encarnados e Especialistas em Essência podem sofrer manifestações independentemente da própria compreensão\.
 
 Marcas, gatilhos e custos podem fazer parte de sua existência sem que saibam explicar sua origem\.
 
-### Memória
+#### Memória
 
 As lembranças dos personagens podem estar incompletas\. A amnésia não apaga suas capacidades, técnicas ou conhecimentos\.
 
@@ -815,7 +815,7 @@ As lembranças recuperadas podem revelar acontecimentos, relações e aspectos d
 
 ---
 
-# 12\. Preenchendo a ficha
+## 12\. Preenchendo a ficha
 
 Antes de iniciar a aventura, confira se todos os campos foram registrados\.
 
