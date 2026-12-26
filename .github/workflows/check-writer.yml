@@ -35,6 +35,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Detect Writer changes
+        id: writer_changes
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")"
+          else
+            changed_files="$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}")"
+          fi
+          if printf '%s\n' "$changed_files" | grep -qE '^(apps/writer/|package\.json$|package-lock\.json$)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -45,22 +60,28 @@ jobs:
         run: npm ci
 
       - name: Type-check Writer
+        if: steps.writer_changes.outputs.changed == 'true'
         run: npm run check --workspace=apps/writer
 
       - name: Test Writer security guards
+        if: steps.writer_changes.outputs.changed == 'true'
         run: npm run test --workspace=apps/writer
 
       - name: Install Playwright Chromium
+        if: steps.writer_changes.outputs.changed == 'true'
         run: npx playwright install --with-deps chromium
 
       - name: Test Writer browser interactions
+        if: steps.writer_changes.outputs.changed == 'true'
         run: npm run test:writer:browser
 
       - name: Test Writer save race and recovery in the real app
+        if: steps.writer_changes.outputs.changed == 'true'
         run: npm run test:writer:e2e
 
       - name: Audit dependency advisories
         id: dependency_audit
+        if: always() && !cancelled()
         continue-on-error: true
         run: npm audit --audit-level=low
 
@@ -86,9 +107,11 @@ jobs:
           curl --fail --silent http://127.0.0.1:4321/blog/projetos/sum/ >/dev/null
 
       - name: Build Writer
+        if: steps.writer_changes.outputs.changed == 'true'
         run: npm run build --workspace=apps/writer
 
       - name: Build Vercel Writer shell
+        if: steps.writer_changes.outputs.changed == 'true'
         run: |
           npm run build:writer:vercel
           test -s public/index.html
@@ -110,8 +133,6 @@ jobs:
           BASE_PATH: /blog
         run: node scripts/check-built-site.mjs
 
-      # Run builds even when the audit finds advisories, then keep the audit blocking
-      # through a final gate so CI exposes both dependency and application failures.
       - name: Enforce dependency audit result
         if: always()
         env:
@@ -121,4 +142,3 @@ jobs:
             echo "::error::Dependency audit failed; resolve the reported advisories before merging."
             exit 1
           fi
-
