@@ -601,11 +601,7 @@ O custo mínimo é 1 EM\.
 
 ### 1\. Conceito
 
-Comece completando a frase:
-
-*Minha vertente me permite \_\_\_\_\_\_\_\_\_\_ para \_\_\_\_\_\_\_\_\_\_\.*
-
-O primeiro espaço representa a manifestação do poder\. O segundo indica sua finalidade\.
+Crie um conceito e como aquela habilidade vai funcionar via lore e que faça sentido com a sua vertente
 
 ### 2\. Função
 
