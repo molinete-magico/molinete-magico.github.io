@@ -1,8 +1,10 @@
 ---
-title: Sistema (ainda está em análise e tirando a maior parte da escrita de IA)
+title: Sistema
 published: true
 order: 3
 ---
+
+> Ainda está em desenvolvimento e com muitas coisas de IA como eu tinha dito, portanto, qualquer dúvida me digam
 
 # 1\. Regras fundamentais  
 
