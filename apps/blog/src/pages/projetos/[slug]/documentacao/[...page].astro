@@ -73,16 +73,10 @@ const nextPage = currentIndex >= 0 && currentIndex < currentList.length - 1 ? cu
   <article class="container project-document-page">
     <p class="document-breadcrumb">
       <a href={withBase(`/projetos/${project.id}/`)}>← Voltar ao projeto</a>
-      <span aria-hidden="true">/</span>
-      <a href={withBase(`/projetos/${project.id}/documentacao/`)}>{project.data.title}</a>
     </p>
 
     <header class="document-header">
-      <p class="document-eyebrow">
-        {group === 'chapters' ? 'CAPÍTULO' : 'COMPLEMENTO'} / {project.data.type === 'rpg' ? 'SISTEMA DE RPG' : 'HISTÓRIA'}
-      </p>
       <h1>{entry.data.title}</h1>
-      <p class="document-project-title">{project.data.title}</p>
     </header>
 
     <div class="project-doc-layout">
@@ -295,13 +289,12 @@ const nextPage = currentIndex >= 0 && currentIndex < currentList.length - 1 ? cu
     margin-bottom: var(--space-6); padding-bottom: var(--space-4);
     border-bottom: 1px solid var(--border-rest);
   }
-  .document-eyebrow, .toc-title, .toc-group-title {
+  .toc-title, .toc-group-title {
     margin: 0 0 var(--space-2); color: var(--text-muted);
     font-family: var(--font-mono); font-size: 0.72rem;
     letter-spacing: 0.06em; text-transform: uppercase;
   }
   .document-header h1 { margin: 0; }
-  .document-project-title { margin: var(--space-2) 0 0; color: var(--text-muted); }
   .project-doc-layout {
     display: grid; min-width: 0; grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
     align-items: start; gap: clamp(calc(var(--space-5) + 20px), 4vw, calc(var(--space-8) + 20px));
