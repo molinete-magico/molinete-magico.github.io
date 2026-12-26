@@ -807,9 +807,3 @@ Antes de iniciar a aventura, confira se todos os campos foram registrados\.
 - Condições relevantes\.
 - Memórias recuperadas\.
 - Particularidades da manifestação do personagem\.
-
----
-
-*O que permanece de alguém quando suas lembranças desaparecem?*
-
-*Em Berquélia, nem todas as respostas podem ser encontradas\. Algumas precisam ser descobertas\.*
