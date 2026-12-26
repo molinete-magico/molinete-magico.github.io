@@ -132,17 +132,51 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
                 <p id="toc-sections" class="toc-group-title">Nesta página</p>
                 <ol class="toc-sections">
                   {toc.map((heading) => (
-                    <li>
-                      <a href={`#${heading.slug}`}>{heading.text}</a>
+                    <li class="toc-node">
+                      <div class="toc-item-row">
+                        <a href={\`#\${heading.slug}\`}>{heading.text}</a>
+                        {heading.children.length > 0 && (
+                          <button
+                            class="toc-branch-toggle"
+                            type="button"
+                            data-toc-toggle
+                            data-toc-label={heading.text}
+                            aria-label={\`Expandir subtópicos de \${heading.text}\`}
+                            aria-expanded="false"
+                            aria-controls={\`toc-children-\${heading.slug}\`}
+                          >
+                            <span class="toc-chevron" aria-hidden="true"></span>
+                          </button>
+                        )}
+                      </div>
                       {heading.children.length > 0 && (
-                        <ol>
+                        <ol class="toc-children" id={\`toc-children-\${heading.slug}\`} hidden>
                           {heading.children.map((subheading) => (
-                            <li>
-                              <a href={`#${subheading.slug}`}>{subheading.text}</a>
+                            <li class="toc-node">
+                              <div class="toc-item-row">
+                                <a href={\`#\${subheading.slug}\`}>{subheading.text}</a>
+                                {subheading.children.length > 0 && (
+                                  <button
+                                    class="toc-branch-toggle"
+                                    type="button"
+                                    data-toc-toggle
+                                    data-toc-label={subheading.text}
+                                    aria-label={\`Expandir subtópicos de \${subheading.text}\`}
+                                    aria-expanded="false"
+                                    aria-controls={\`toc-children-\${subheading.slug}\`}
+                                  >
+                                    <span class="toc-chevron" aria-hidden="true"></span>
+                                  </button>
+                                )}
+                              </div>
                               {subheading.children.length > 0 && (
-                                <ol>
+                                <ol class="toc-children" id={\`toc-children-\${subheading.slug}\`} hidden>
                                   {subheading.children.map((detail) => (
-                                    <li><a href={`#${detail.slug}`}>{detail.text}</a></li>
+                                    <li class="toc-node">
+                                      <div class="toc-item-row">
+                                        <a href={\`#\${detail.slug}\`}>{detail.text}</a>
+                                      </div>
+                                    </li>
                                   ))}
                                 </ol>
                               )}
@@ -185,7 +219,28 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
 
 <script>
   import { initializeProtectedReader } from '../../../lib/project-reader';
+
   void initializeProtectedReader();
+
+  document.querySelectorAll('[data-toc-toggle]').forEach((control) => {
+    const button = control as HTMLButtonElement;
+
+    button.addEventListener('click', () => {
+      const targetId = button.getAttribute('aria-controls');
+      const panel = targetId ? document.getElementById(targetId) : null;
+      if (!panel) return;
+
+      const isExpanded = button.getAttribute('aria-expanded') === 'true';
+      const nextExpanded = !isExpanded;
+
+      button.setAttribute('aria-expanded', String(nextExpanded));
+      button.setAttribute(
+        'aria-label',
+        `${nextExpanded ? 'Recolher' : 'Expandir'} subtópicos de ${button.dataset.tocLabel ?? 'esta seção'}`
+      );
+      panel.hidden = !nextExpanded;
+    });
+  });
 </script>
 
 <style>
@@ -230,20 +285,52 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
   .toc-body { padding-top: var(--space-2); }
   .document-toc ol { margin: 0; padding: 0; list-style: none; }
   .document-toc li { margin: 0; }
-  .document-toc a {
-    display: block; padding: 0.32rem 0; color: var(--text-secondary);
-    font-size: 0.88rem; line-height: 1.45; text-decoration: none;
+  .document-toc .toc-item-row {
+    display: flex; align-items: flex-start; gap: 0.2rem;
   }
-  .document-toc a:hover {
-    color: var(--text-primary); text-decoration: underline; text-underline-offset: 0.2em;
+  .document-toc .toc-item-row > a {
+    flex: 1; min-width: 0; display: block; padding: 0.34rem 0;
+    color: var(--text-secondary); font-size: 0.88rem;
+    line-height: 1.45; text-decoration: none;
+  }
+  .document-toc .toc-item-row > a:hover {
+    color: var(--text-primary); text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
   .document-toc a.toc-current { color: var(--text-primary); font-weight: 600; }
-  .document-toc .toc-sections ol { padding-left: var(--space-3); }
-  .document-toc .toc-sections > li > a {
+  .document-toc .toc-sections > .toc-node > .toc-item-row > a {
     color: var(--text-primary); font-weight: 600;
   }
-  .document-toc .toc-sections ol a {
-    color: var(--text-secondary); font-size: 0.82rem;
+  .document-toc .toc-children {
+    margin: 0 0 0.25rem 0.42rem !important;
+    padding: 0 0 0 0.68rem !important;
+    border-left: 1px solid var(--border-rest);
+  }
+  .document-toc .toc-children[hidden] { display: none !important; }
+  .document-toc .toc-children .toc-item-row > a {
+    font-size: 0.83rem; font-weight: 400;
+  }
+  .document-toc .toc-children .toc-children .toc-item-row > a {
+    color: var(--text-muted); font-size: 0.79rem;
+  }
+  .toc-branch-toggle {
+    display: grid; place-items: center; flex: 0 0 1.7rem;
+    width: 1.7rem; height: 1.7rem; margin-top: 0.12rem;
+    padding: 0; border: 1px solid var(--border-rest);
+    border-radius: 0.3rem; background: transparent;
+    color: var(--text-muted); cursor: pointer;
+  }
+  .toc-branch-toggle:hover {
+    border-color: var(--text-muted); color: var(--text-primary);
+  }
+  .toc-chevron {
+    display: block; width: 0.42rem; height: 0.42rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg); transition: transform 140ms ease;
+  }
+  .toc-branch-toggle[aria-expanded="true"] .toc-chevron {
+    transform: rotate(45deg);
   }
   .toc-group { margin-top: var(--space-5); padding-top: var(--space-3); border-top: 1px solid var(--border-rest); }
   .toc-group-title { margin-bottom: var(--space-1); }
@@ -264,7 +351,18 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
       border-right: 0; border-bottom: 1px solid var(--border-rest);
     }
   }
-  .document-content :global(h2), .document-content :global(h3) { scroll-margin-top: var(--space-6); }
+  .document-content :global(h2),
+  .document-content :global(h3),
+  .document-content :global(h4) { scroll-margin-top: var(--space-6); }
+  .document-content .prose :global(h4) {
+    margin-top: var(--space-6); margin-bottom: var(--space-3);
+    padding-bottom: 0.38rem; border-bottom: 1px solid var(--border-rest);
+    color: var(--text-primary); font-size: 1.08rem;
+  }
+  .document-content .prose :global(hr) {
+    margin: var(--space-5) 0; border: 0;
+    border-top: 1px solid var(--border-rest);
+  }
   .document-footer {
     display: flex; justify-content: space-between; gap: var(--space-3);
     margin-top: var(--space-8); padding-top: var(--space-4);
