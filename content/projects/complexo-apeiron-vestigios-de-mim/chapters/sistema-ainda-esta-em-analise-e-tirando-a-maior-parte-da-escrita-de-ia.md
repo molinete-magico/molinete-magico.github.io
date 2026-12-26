@@ -278,7 +278,7 @@ Cada vertente possui dois momentos de desenvolvimento. A **primeira aquisição*
 
 #### Determinado
 
-A Razão se manifesta por meio da vontade e da persistência.
+> *A Razão se manifesta por meio da vontade e da persistência.*
 
 **Na primeira aquisição**
 
@@ -297,7 +297,7 @@ A RD mental reduz o dano sofrido no Estado Mental. Ela não reduz o custo das ha
 
 #### Alquimista
 
-O Alquimista realiza conversões por meio de suas capacidades, manipulando os recursos disponíveis.
+> *O Alquimista realiza conversões por meio de suas capacidades, manipulando os recursos disponíveis.*
 
 **Na primeira aquisição**
 
@@ -317,7 +317,7 @@ As conversões de EM do Alquimista não estão sujeitas ao limite normal de cust
 
 #### Cinestésico
 
-O Cinestésico manifesta suas capacidades por meio da matéria e de sua manipulação.
+> *O Cinestésico manifesta suas capacidades por meio da matéria e de sua manipulação.*
 
 **Na primeira aquisição**
 
@@ -335,7 +335,7 @@ Escolhe uma das opções:
 
 #### Tanatídio
 
-O Tanatídio possui uma relação particular com a morte, a sobrevivência e os limites do próprio corpo.
+> *O Tanatídio possui uma relação particular com a morte, a sobrevivência e os limites do próprio corpo.*
 
 **Na primeira aquisição**
 
@@ -357,7 +357,7 @@ As habilidades de Tanatídio podem ser pagas com Vida. Nesse caso, o custo em Vi
 
 #### Emissário
 
-O Emissário manifesta uma marca associada à sua condição.
+> *O Emissário manifesta uma marca associada à sua condição.*
 
 **Na primeira aquisição**
 
@@ -388,7 +388,7 @@ Os níveis adicionais concedidos pelas marcas acrescentam apenas Vida e EM. Eles
 
 #### Instinto
 
-O Instinto permite acessar capacidades que permanecem disponíveis enquanto estiver ativo.
+> *O Instinto permite acessar capacidades que permanecem disponíveis enquanto estiver ativo.*
 
 **Na primeira aquisição**
 
@@ -409,7 +409,7 @@ A ativação do Instinto não está sujeita ao limite normal de custo por utiliz
 
 #### Encarnado
 
-O Encarnado manifesta as propriedades de um conceito, sentimento ou característica escolhida para sua vertente.
+> *O Encarnado manifesta as propriedades de um conceito, sentimento ou característica escolhida para sua vertente.*
 
 **Na primeira aquisição**
 
@@ -424,7 +424,7 @@ O Encarnado manifesta as propriedades de um conceito, sentimento ou característ
 
 #### Especialista em Essência
 
-O Especialista desenvolve domínio sobre manifestações da Essência.
+> *O Especialista desenvolve domínio sobre manifestações da Essência.*
 
 **Na primeira aquisição**
 
