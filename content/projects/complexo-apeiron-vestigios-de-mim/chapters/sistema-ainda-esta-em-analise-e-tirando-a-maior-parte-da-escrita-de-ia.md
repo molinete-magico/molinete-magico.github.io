@@ -33,15 +33,66 @@ Bônus circunstanciais podem ser somados até \+2\. Penalidades podem ser acumul
 
 Modificadores aplicáveis à mesma rolagem são considerados em conjunto, respeitando esses limites\.
 
+### Rolagens sociais
+
+As interações sociais utilizam uma rolagem própria:
+
+**2d6 + modificador do atributo social pertinente + 1, caso o personagem tenha uma perícia treinada adequada.**
+
+Não existe uma DT para essas rolagens. O resultado dos dados determina diretamente o efeito da ação.
+
+| Resultado | Interpretação | Efeito narrativo |
+| --- | --- | --- |
+| **6 ou menos** | Fracasso | A ação falha. |
+| **7–8** | Resultado fraco | A ação não funciona. Conforme a situação, o personagem pode precisar apresentar algo que sustente sua tentativa, como um bom discurso, uma desculpa convincente ou um objeto que tenha consigo. Em algumas cenas, um resultado fraco também pode retirar um benefício obtido anteriormente por um sucesso forte. |
+| **9–11** | Sucesso limpo | A ação funciona. |
+| **12–13** | Sucesso forte | A ação funciona e pode conceder um benefício adicional, como corrigir uma falha, mudar o rumo de uma conversa ou descobrir outra pista. |
+| **14 ou mais** | Sucesso excepcional | Produz os mesmos efeitos de um sucesso forte. São necessários dois resultados fracos para retirar o benefício obtido. |
+
+A situação da cena também influencia as interações. Conforme as adversidades e os acontecimentos da história, o mestre pode estabelecer que uma cena comece em uma condição favorável ou desfavorável, representada por resultados fortes ou fracos.
+
 ## Perícias
 
-As perícias representam conhecimentos e treinamentos adquiridos pelo personagem\.
+As perícias representam conhecimentos e treinamentos adquiridos pelo personagem. Cada personagem escolhe **5 + Mente perícias** durante a criação da ficha. Pontos de Mente recebidos apenas de equipamentos não aumentam essa quantidade.
 
-Ao realizar um teste associado a uma perícia, o jogador soma \+2 caso seja treinado nela\.
+Uma perícia treinada concede **+2 em testes de combate que envolvam a perícia** e **+1 em rolagens sociais** quando for pertinente à ação. Perícias não concedem bônus em ataques nem em esquivas.
 
-Cada personagem escolhe suas perícias durante a criação da ficha\. Ataques não recebem esse bônus\.
+A lista abaixo apresenta sugestões de perícias. Outras podem ser definidas junto ao mestre quando fizerem sentido para o personagem e para a campanha.
 
-As interações sociais seguem o sistema social do SUM\.
+- Acrobacia
+- Adestramento
+- Alquimia
+- Artes
+- Atletismo
+- Atualidades
+- Ciências
+- Cinestesia
+- Crime
+- Diplomacia
+- Enganação
+- Engenharia
+- Essência e Razão
+- Fortitude
+- Furtividade
+- História
+- Iniciativa
+- Intimidação
+- Intuição
+- Investigação
+- Luta
+- Medicina
+- Oratória
+- Percepção
+- Pilotagem
+- Pontaria
+- Reflexos
+- Religião
+- Sobrevivência
+- Tática
+- Tecnologia
+- Vontade
+
+Luta e Pontaria não aumentam o dano nem a chance de acerto dos ataques. Elas podem ser utilizadas em outros testes relacionados a essas práticas. Iniciativa concede +2 na rolagem de iniciativa quando o personagem é treinado nela.
 
 ---
 
@@ -105,15 +156,27 @@ Nesse exemplo, o personagem investiu em reflexos e capacidade defensiva, mantend
 
 ## Etapa 3\. Escolha suas perícias
 
-O personagem começa treinado em **5 \+ Mente perícias**\.
+O personagem começa treinado em **5 + Mente perícias**. Com Mente 2, por exemplo, poderá escolher 7 perícias. Pontos de Mente obtidos apenas por equipamentos não aumentam essa quantidade.
 
-Com Mente 2, por exemplo, poderá escolher 7 perícias\.
+A mesma lista de perícias pode ser utilizada em testes de combate e em interações sociais. O bônus depende do tipo de rolagem: +2 em testes de combate que envolvam a perícia e +1 em rolagens sociais pertinentes.
 
-Cada perícia treinada concede \+2 nos testes correspondentes\.
+## Etapa 4\. Monte sua ficha social
 
-A perícia Iniciativa também pode ser escolhida e concede seu bônus quando o personagem determina a ordem de ação em combate\.
+A ficha social registra as capacidades do personagem nas relações com outras pessoas e com o mundo. Ela é independente dos atributos de combate. Ter Mente elevada, por exemplo, não significa necessariamente possuir Intelecto elevado.
 
-## Etapa 4\. Escolha seu Escopo
+Todos os cinco atributos sociais começam em 1. Distribua mais 4 pontos entre eles, respeitando o limite de 4 em cada atributo.
+
+| Atributo | O que representa |
+| --- | --- |
+| **Intelecto** | Entendimento, aprendizado e conhecimento. É utilizado em raciocínio lógico, análise, planejamento e resolução de problemas. |
+| **Contexto** | Experiência prática e compreensão da realidade. Representa conhecimentos sobre cultura, política e o momento histórico. |
+| **Expressão** | Comunicação verbal e corporal, eloquência e capacidade de transmitir ideias, convencer e liderar por meio das palavras. |
+| **Persona** | Percepção da própria imagem e da imagem dos outros. É utilizada para ler pessoas, compreender como atitudes são interpretadas e adaptar a própria postura. |
+| **Compostura** | Autocontrole e capacidade de permanecer íntegro sob pressão, resistindo ao medo, aos impulsos e às situações extremas. |
+
+Esses atributos são utilizados nas rolagens sociais. Escolha o atributo que melhor corresponde à abordagem adotada pelo personagem na situação.
+
+## Etapa 5\. Escolha seu Escopo
 
 O Escopo representa a maneira como o personagem desenvolve suas capacidades\.
 
@@ -131,7 +194,7 @@ O **Escopo 2** concentra seu desenvolvimento nas vertentes e concede \+1 em toda
 
 O bônus do Escopo 2 é aplicado às rolagens de combate do personagem, incluindo ataques, iniciativa, esquivas e testes de resistência realizados durante o combate\. Ele não altera a Defesa passiva, o dano ou os testes fora de combate\.
 
-## Etapa 5\. Distribua seus níveis gerais
+## Etapa 6\. Distribua seus níveis gerais
 
 Os níveis gerais são divididos entre duas categorias:
 
@@ -188,7 +251,7 @@ Todo personagem começa com um poder inicial\. Os demais são recebidos conforme
 
 As habilidades recebidas pela progressão mental são somadas às habilidades concedidas pelas vertentes escolhidas\.
 
-## Etapa 6\. Escolha suas vertentes
+## Etapa 7\. Escolha suas vertentes
 
 As vertentes representam as diferentes manifestações da relação entre o personagem e suas capacidades\.
 
@@ -763,7 +826,7 @@ Antes de iniciar a aventura, confira se todos os campos foram registrados\.
 - Escopo escolhido\.
 - Distribuição entre Físico e Mental\.
 
-**Atributos**
+**Atributos de combate**
 
 - Força\.
 - Precisão\.
@@ -771,6 +834,14 @@ Antes de iniciar a aventura, confira se todos os campos foram registrados\.
 - Destreza\.
 - Vigor\.
 - Mente\.
+
+**Atributos sociais**
+
+- Intelecto\.
+- Contexto\.
+- Expressão\.
+- Persona\.
+- Compostura\.
 
 **Perícias**
 
