@@ -35,8 +35,6 @@ A cidade segue um sistema monárquico, tendo seu novo rei Azatoth coroado em 27/
 > 
 > 
 > Sei nem se vai estar nas infos mesmo isso, mas é pra me lembrar amn
-> 
-> 
 
 # Raças
 
