@@ -12,6 +12,8 @@ Um grupo chamado Guardiões, que contava na época com os integrantes: Alpha \(N
 
 Em 2024, com a aparente ruptura do antigo grupo, Delta, sozinho, conseguiu controlar a situação e derrotar Ômega, consolidando assim uma época de reestruturação de ambos os mundos\.
 
+---
+
 # Berquélia, a cidade do RPG
 
 Berquélia foi a cidade mais afetada pela superpopulação e urbanização forçada com os eventos de 2021\.
@@ -36,6 +38,8 @@ A cidade segue um sistema monárquico, tendo seu novo rei Azatoth coroado em 27/
 > 
 > Sei nem se vai estar nas infos mesmo isso, mas é pra me lembrar amn
 
+---
+
 # Raças
 
 Nesse mundo existem apenas duas raças: os humanos comuns \(não preciso descrever, né plmrrds\) e os Demi\-Humanos\.
@@ -47,6 +51,8 @@ De modo geral, os Demi\-Humanos sofrem bastante preconceito ao redor do mundo\. 
 Em Berquélia, essa desigualdade é bastante evidente: cerca de 58% da população periférica é composta por Demi\-Humanos Impuros\.
 
 Como forma de representar e valorizar essa diversidade, existe a **Marcha dos Demi\-Humanos**, um evento anual organizado pelo próprio Azatoth com seus amigos de escola quando tinha apenas 15 anos, que acontece em Berquélia e reúne pessoas para dar visibilidade à causa e combater o preconceito contra essa população\.
+
+---
 
 # Vertentes de poder
 
