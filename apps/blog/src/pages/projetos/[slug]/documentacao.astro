@@ -134,47 +134,47 @@ const pageUrl = (id: string) => withBase(`/projetos/${project.id}/documentacao/$
                   {toc.map((heading) => (
                     <li class="toc-node">
                       <div class="toc-item-row">
-                        <a href={\`#\${heading.slug}\`}>{heading.text}</a>
+                        <a href={`#${heading.slug}`}>{heading.text}</a>
                         {heading.children.length > 0 && (
                           <button
                             class="toc-branch-toggle"
                             type="button"
                             data-toc-toggle
                             data-toc-label={heading.text}
-                            aria-label={\`Expandir subtópicos de \${heading.text}\`}
+                            aria-label={`Expandir subtópicos de ${heading.text}`}
                             aria-expanded="false"
-                            aria-controls={\`toc-children-\${heading.slug}\`}
+                            aria-controls={`toc-children-${heading.slug}`}
                           >
                             <span class="toc-chevron" aria-hidden="true"></span>
                           </button>
                         )}
                       </div>
                       {heading.children.length > 0 && (
-                        <ol class="toc-children" id={\`toc-children-\${heading.slug}\`} hidden>
+                        <ol class="toc-children" id={`toc-children-${heading.slug}`} hidden>
                           {heading.children.map((subheading) => (
                             <li class="toc-node">
                               <div class="toc-item-row">
-                                <a href={\`#\${subheading.slug}\`}>{subheading.text}</a>
+                                <a href={`#${subheading.slug}`}>{subheading.text}</a>
                                 {subheading.children.length > 0 && (
                                   <button
                                     class="toc-branch-toggle"
                                     type="button"
                                     data-toc-toggle
                                     data-toc-label={subheading.text}
-                                    aria-label={\`Expandir subtópicos de \${subheading.text}\`}
+                                    aria-label={`Expandir subtópicos de ${subheading.text}`}
                                     aria-expanded="false"
-                                    aria-controls={\`toc-children-\${subheading.slug}\`}
+                                    aria-controls={`toc-children-${subheading.slug}`}
                                   >
                                     <span class="toc-chevron" aria-hidden="true"></span>
                                   </button>
                                 )}
                               </div>
                               {subheading.children.length > 0 && (
-                                <ol class="toc-children" id={\`toc-children-\${subheading.slug}\`} hidden>
+                                <ol class="toc-children" id={`toc-children-${subheading.slug}`} hidden>
                                   {subheading.children.map((detail) => (
                                     <li class="toc-node">
                                       <div class="toc-item-row">
-                                        <a href={\`#\${detail.slug}\`}>{detail.text}</a>
+                                        <a href={`#${detail.slug}`}>{detail.text}</a>
                                       </div>
                                     </li>
                                   ))}
