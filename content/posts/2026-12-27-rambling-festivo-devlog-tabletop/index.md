@@ -9,6 +9,7 @@ tags:
   - blog
 draft: false
 updatedDate: '2026-12-27'
+bannerPosition: 22%
 ---
 
 Opa,
