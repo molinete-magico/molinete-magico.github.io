@@ -7,7 +7,8 @@ tags:
   - devlog
   - rambling
   - blog
-draft: true
+draft: false
+updatedDate: '2026-12-27'
 ---
 
 Opa,
@@ -77,4 +78,6 @@ Na real é só isso mesmo, tô achando o blog bem completinho na verdade AKLSJDL
 
 Nessas festas, aproveitei pra começar um monte de projetos nas férias LKJADLKS\.
 
-Não sou muito de fazer
+Não sou muito de fazer projetos mas esse ano eu não cheguei a fazer muita coisa \(embora eu tenha trabalhado em bastante\), então no fim, quero fazer mais coisinhas\.
+
+Acredito que nem tenho mt pra falar LAJSDKLAS mas ainda quero agradecer pelo ano e por tudo o que eu consegui fazer nele\. Foi um ano difícil e corrido mas eu me senti bem com ele no fim\.
