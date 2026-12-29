@@ -278,7 +278,11 @@ Cada vertente possui dois momentos de desenvolvimento. A **primeira aquisição*
 
 #### Determinado
 
-> *A Razão se manifesta por meio da vontade e da persistência.*
+> *“Subestimar um Determinado é acreditar que só o poder mata. Se eu fosse você não faria isso.”*
+
+Não se sabe ao certo quando o poder de uma determinação torna alguém um detentor do poder dessa vertente, apenas que após se tornar um, nada irá interromper o mesmo de concluir seu objetivo.
+
+As habilidades de determinado focam em: Re-rolar dados, tentar de novo, aumentar bônus e criar brechas onde não havia. Seu poder se origina justamente da sua vontade de concluir um objetivo.
 
 **Na primeira aquisição**
 
@@ -297,7 +301,15 @@ A RD mental reduz o dano sofrido no Estado Mental. Ela não reduz o custo das ha
 
 #### Alquimista
 
-> *O Alquimista realiza conversões por meio de suas capacidades, manipulando os recursos disponíveis.*
+> *“Tudo aqui tem valor. Inclusive você.”*
+
+Diferente daqueles que dependem de poderes brutos ou emoções, o Alquimista é um cientista do real, um artesão que molda a essência do universo usando experimentação constante.
+
+Ser um alquimista requer criatividade e um bom cálculo de riscos. O alquimista **NÃO TEM HABILIDADES EM SUA BASE**: ele se utiliza de um inventário cheio de materiais, calcula seus custos e executa planos arriscados.
+
+Se ocorrer de ter uma habilidade de alquimista, ela pode ser usada para criar uma ferramenta específica, criar armas ou tornar mais rápida uma troca específica.
+
+É uma origem de **ALTÍSSIMO** nível de dificuldade. Jogue apenas se quiser pensar bastante entre sessões.
 
 **Na primeira aquisição**
 
@@ -339,7 +351,11 @@ As conversões de EM do Alquimista não estão sujeitas ao limite normal de cust
 
 #### Cinestésico
 
-> *O Cinestésico manifesta suas capacidades por meio da matéria e de sua manipulação.*
+> *“Eu nunca tinha visto um tsunami na minha vida, quando vi, foi feito pela força da mente de alguém.”*
+
+Cinestésico é aquele que tem a capacidade de controlar um certo tipo de matéria com a própria mente.
+
+Cinestesia pode parecer fraca por não ter tanto poder bruto como outros vetores, porém, compensam isso com quantidade de habilidades e versatilidade. Jogue com cinestésico se gostar de fazer MUITAS habilidades e pensar em novas maneiras de usar o mesmo poder.
 
 **Na primeira aquisição**
 
@@ -357,7 +373,15 @@ Escolhe uma das opções:
 
 #### Tanatídio
 
-> *O Tanatídio possui uma relação particular com a morte, a sobrevivência e os limites do próprio corpo.*
+> *“A morte te devolveu a vida só pra te lembrar todos os dias que você ainda é dela, irônico você ter os olhos dela.”*
+
+A Vida cria presentes imperfeitos e belos para oferecer à Morte, que observa com ternura e fome. Você foi rejeitado.
+
+Ter esse vetor significa sofrer. As suas lutas se tornam extremamente sangrentas, sendo decididas em quem está disposto a sacrificar mais pela vitória.
+
+Precisa comer/consumir quantidades grandes de carne ou sangue, para compensar o material orgânico gasto em combate. Além de constantemente sofrer com alucinações, mudanças de humor repentinas e instabilidade emocional.
+
+**Habilidades de tanatídio:** Habilidades que derivam da bruta essência (explosão de um elemento da natureza, fortalecimento e enfraquecimento de seres, dano bruto explosivo, etc.).
 
 **Na primeira aquisição**
 
@@ -379,7 +403,11 @@ As habilidades de Tanatídio podem ser pagas com Vida. Nesse caso, o custo em Vi
 
 #### Emissário
 
-> *O Emissário manifesta uma marca associada à sua condição.*
+> *“Não confunda um Emissário com um escolhido,não importa quem carrega aquela mensagem.”*
+
+Um emissário é alguém que foi marcado pelo universo com alguma letra grega. Cada uma delas tem um efeito fixo no corpo, mente ou poder dessa pessoa, porém, poucas foram documentadas e aparentemente o comportamento varia de pessoa para pessoa.
+
+Os atuais exemplos que temos são:
 
 **Na primeira aquisição**
 
@@ -394,15 +422,19 @@ Escolhe uma das opções:
 
 **Marcas disponíveis**
 
-**Alpha.** Recebe um nível adicional de Físico e um nível adicional de Mental, além da perícia Liderança.
+**Alpha.** Recebe um nível adicional de Físico e um nível adicional de Mental, além da perícia Liderança. Seu emissário precisa ser alguém que nasceu para liderar e ter destaque.
 
-**Beta.** Recebe um nível adicional de Físico, +1 Vigor, +1 Compostura e a perícia Fortitude.
+**Beta.** Recebe um nível adicional de Físico, +1 Vigor, +1 Compostura e a perícia Fortitude. Seu emissário precisa ser alguém que nasceu para proteger os outros, mesmo que isso lhe custe a vida.
 
-**Delta.** Recebe um nível adicional de Mental, +1 Mente, +1 Intelecto e duas perícias.
+**Delta.** Recebe um nível adicional de Mental, +1 Mente, +1 Intelecto e duas perícias. Seu emissário é alguém extremamente inteligente, que nasceu para compreender o mundo.
 
-**Gamma.** Recebe +1 Controle e +3 EM por nível geral.
+**Gamma.** Recebe +1 Controle e +3 EM por nível geral. Seu emissário é extremamente poderoso e nasceu para lidar com a troca de energia do mundo.
 
-**Omega.** Recebe um nível adicional de Físico, +2 em testes de combate quando agir sozinho e +1 Persona.
+**Omega.** Recebe um nível adicional de Físico, +2 em testes de combate quando agir sozinho e +1 Persona. Seu emissário nasceu para agir sozinho, se será para o bem ou mal, não é da conta de ninguém.
+
+As habilidades de um emissário quase sempre são **passivas**, então, pense em como o personagem aproveitaria os poderes de cada marca.
+
+Ao matar um emissário, se o usuário puder, ele irá herdar aquela marca, se não, a marca irá para a pessoa apta mais próxima. É possível acumular marcas, mas as pessoas que fizeram isso não foram muito felizes em seus destinos.
 
 Os níveis adicionais concedidos pelas marcas acrescentam apenas Vida e EM. Eles não concedem poderes nem habilidades de progressão.
 
@@ -410,7 +442,13 @@ Os níveis adicionais concedidos pelas marcas acrescentam apenas Vida e EM. Eles
 
 #### Instinto
 
-> *O Instinto permite acessar capacidades que permanecem disponíveis enquanto estiver ativo.*
+> *“Mesmo no escuro eu ainda conseguia ver aqueles olhos prateados. Aquilo me dá pesadelos até hoje.”*
+
+O instinto é um tipo de poder adquirido de maneira misteriosa, alguns dizem que se uma pessoa for submetida a muito estresse, desperta esse estado mental.
+
+Ao se ativar um instinto, seus olhos mudam para alguma cor e sua mente se infesta com apenas um tipo de pensamento, aquele que gerou o seu instinto.
+
+Não há muita documentação sobre esse vetor, geralmente os usuários não gostam de falar sobre esse poder.
 
 **Na primeira aquisição**
 
@@ -431,7 +469,11 @@ A ativação do Instinto não está sujeita ao limite normal de custo por utiliz
 
 #### Encarnado
 
-> *O Encarnado manifesta as propriedades de um conceito, sentimento ou característica escolhida para sua vertente.*
+> *“Quando olho para você, por mais que tenha tristeza aí dentro, consigo ver apenas o amor.”*
+
+Um encarnado é alguém que representa algum conceito com sua existência, podendo ou não saber que é um.
+
+Todas as habilidades de um encarnado representam o conceito que ele tem.
 
 **Na primeira aquisição**
 
@@ -446,7 +488,9 @@ A ativação do Instinto não está sujeita ao limite normal de custo por utiliz
 
 #### Especialista em Essência
 
-> *O Especialista desenvolve domínio sobre manifestações da Essência.*
+Um especialista é alguém que manipula a essência sem necessariamente precisar de outra manifestação da mesma. Utilizando a energia da essência, ele consegue manipular a realidade ao seu redor.
+
+As habilidades de especialista são as mais parecidas possíveis com a de um mago comum. Porém, por conta da essência precisar ser moldada para ser utilizada, não há como ter habilidades passivas.
 
 **Na primeira aquisição**
 
