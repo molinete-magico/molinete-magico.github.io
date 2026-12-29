@@ -301,9 +301,31 @@ A RD mental reduz o dano sofrido no Estado Mental. Ela não reduz o custo das ha
 
 **Na primeira aquisição**
 
-- Recebe acesso às trocas de PM, conforme a tabela de conversão do Alquimista.
-- Em cada troca, pode utilizar 3 EM para compensar 1 PM. É possível compensar até 2 PM por troca.
-- Cada troca exige uma ação completa.
+Recebe acesso às trocas de Pontos de Matéria (PM), conforme a tabela abaixo.
+
+| Material / Elemento | Referência de quantidade | Valor (PM) |
+| --- | --- | ---: |
+| Ar | — | 0,2 |
+| Fumaça / Névoa | — | 0,5 |
+| Areia / Terra | Até 1 metro cúbico | 1 |
+| Pedra | Até 1 metro cúbico | 1,5 |
+| Madeira | Até 1 metro cúbico | 1,5 |
+| Água | 1 litro | 2 |
+| Óleo / Inflamáveis | 1 litro | 2,5 |
+| Fogo (mantido) | Equivalente a uma fogueira simples | 3 |
+| Gelo | Até 1 metro cúbico | 3 |
+| Aço / Ferro | 1 lingote | 3 |
+| Vidro | 1 lingote | 3,5 |
+| Ácido | 1 litro | 4 |
+| Eletricidade (armazenada) | 1 bateria de carro | 5 |
+| Sangue | 1 litro | 5 |
+| Explosivo químico | 1 tablete | 6 |
+| Prata | 1 lingote | 7 |
+| Ouro | 1 lingote | 10 |
+
+Em cada troca, pode utilizar 3 EM para compensar 1 PM. É possível compensar até 2 PM por troca.
+
+Cada troca exige uma ação completa.
 
 **Em cada aquisição adicional**
 
@@ -368,7 +390,7 @@ Escolhe uma marca pronta ou cria uma em conjunto com o mestre.
 Escolhe uma das opções:
 
 - Receber uma habilidade de marca.
-- Trocar duas habilidades de marca por outra marca à sua escolha.
+- Trocar duas habilidades de marca por outra marca sem dono à sua escolha.
 
 **Marcas disponíveis**
 
